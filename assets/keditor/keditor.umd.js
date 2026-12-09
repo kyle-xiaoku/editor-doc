@@ -2,6 +2,80 @@
   typeof exports === "object" && typeof module !== "undefined" ? factory(exports) : typeof define === "function" && define.amd ? define(["exports"], factory) : (global = typeof globalThis !== "undefined" ? globalThis : global || self, factory(global.KEditor = {}));
 })(this, function(exports2) {
   "use strict";
+  const DEFAULT_FONT_SIZE = 14;
+  const uid = (prefix = "k") => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  function debounce(fn, wait = 300) {
+    let timer = null;
+    const wrapped = (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), wait);
+    };
+    wrapped.cancel = () => clearTimeout(timer);
+    wrapped.flush = (...args) => {
+      clearTimeout(timer);
+      fn(...args);
+    };
+    return wrapped;
+  }
+  const clamp$1 = (num, min, max) => Math.min(Math.max(num, min), max);
+  function formatSize(bytes) {
+    if (!bytes && bytes !== 0) return "-";
+    const units = ["B", "KB", "MB", "GB"];
+    let i = 0;
+    let value = bytes;
+    while (value >= 1024 && i < units.length - 1) {
+      value /= 1024;
+      i += 1;
+    }
+    return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)}${units[i]}`;
+  }
+  function h(spec, attrs = {}, children = []) {
+    let tag = "div";
+    let className = "";
+    const parts = String(spec).split(".");
+    tag = parts[0] || "div";
+    className = parts.slice(1).join(" ");
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    for (const [key, val] of Object.entries(attrs || {})) {
+      if (val === void 0 || val === null || val === false) continue;
+      if (key === "class") node.className = `${node.className} ${val}`.trim();
+      else if (key === "style" && typeof val === "object") Object.assign(node.style, val);
+      else if (key === "html") node.innerHTML = val;
+      else if (key === "text") node.textContent = val;
+      else if (key === "dataset") Object.assign(node.dataset, val);
+      else if (key.startsWith("on") && typeof val === "function") node.addEventListener(key.slice(2).toLowerCase(), val);
+      else node.setAttribute(key, val === true ? "" : String(val));
+    }
+    const list = Array.isArray(children) ? children : [children];
+    for (const child of list) {
+      if (child === null || child === void 0 || child === false) continue;
+      node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
+    }
+    return node;
+  }
+  function getMediaAlign(img) {
+    if (!img) return "left";
+    const ml = img.style.marginLeft;
+    const mr = img.style.marginRight;
+    if (ml === "auto" && mr === "auto") return "center";
+    if (ml === "auto") return "right";
+    return "left";
+  }
+  function setMediaAlign(img, align) {
+    if (!img) return;
+    img.style.maxWidth = "100%";
+    if (align === "center") {
+      img.style.marginLeft = "auto";
+      img.style.marginRight = "auto";
+    } else if (align === "right") {
+      img.style.marginLeft = "auto";
+      img.style.marginRight = "0";
+    } else {
+      img.style.marginLeft = "0";
+      img.style.marginRight = "auto";
+    }
+  }
   const CSS$1 = `
 .ke, .ke * { box-sizing: border-box; }
 .ke {
@@ -35,87 +109,53 @@
 .ke.ke-is-auto { overflow: clip; }
 
 /* ---------------- Toolbar ---------------- */
+/* 布局：主区（flex 1，放不下的收进「更多」）+ 更多按钮 + 右侧吸附尾栏。全程不横向滚动。 */
 .ke-tb {
   position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; gap: 2px; flex-wrap: nowrap;
-  padding: 6px 10px 5px;
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  padding: 7px 12px 6px;
   background: #fff;
   border-bottom: 1px solid var(--ke-line);
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  /* 滚动条常显：静止时也能一眼看出「还有更多工具」 */
-  scrollbar-width: thin;
-  scrollbar-color: rgba(16, 24, 40, .28) rgba(16, 24, 40, .05);
+  overflow: hidden;
 }
-.ke-tb::-webkit-scrollbar { height: 7px; }
-.ke-tb::-webkit-scrollbar-track { background: rgba(16, 24, 40, .06); border-radius: 4px; }
-.ke-tb::-webkit-scrollbar-thumb { background: rgba(16, 24, 40, .34); border-radius: 4px; }
-.ke-tb:hover::-webkit-scrollbar-thumb { background: rgba(16, 24, 40, .48); }
-.ke-tb::-webkit-scrollbar-thumb:active { background: var(--ke-primary); }
-.ke-tb-group { display: flex; align-items: center; gap: 2px; flex: none; }
-.ke-tb-sep { width: 1px; height: 18px; background: var(--ke-line); margin: 0 6px; flex: none; }
-.ke-tb-tail {
-  position: sticky; right: 0; margin-left: auto; display: flex; align-items: center; gap: 4px;
-  flex: none; padding: 0 2px 0 12px; background: #fff;
-  box-shadow: none; transition: box-shadow .2s;
+.ke-tb-group {
+  display: flex; align-items: center; gap: 2px; flex-wrap: nowrap;
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden;
 }
-/* 仅当右侧仍有被尾部遮住的工具时才显示，让阴影成为「可继续滑动」的信号 */
-.ke.ke-tb-can-r .ke-tb-tail { box-shadow: -16px 0 14px -10px rgba(16, 24, 40, .55); }
-/* 尾部左缘渐隐：明确表达「还有工具滑到这块底下」 */
-.ke-tb-tail::before {
-  content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 30px;
-  background: linear-gradient(to left, rgba(255, 255, 255, .99) 18%, rgba(255, 255, 255, 0));
-  opacity: 0; transition: opacity .2s; pointer-events: none;
+.ke-tb-sep { width: 1px; height: 18px; background: var(--ke-line); margin: 0 7px; flex: none; }
+/* .ke-btn 自带 display:inline-flex，会盖掉 [hidden] 的 UA 规则，这里显式压住 */
+.ke-tb-group > [hidden], .ke-tb-more[hidden] { display: none !important; }
+.ke-tb-more {
+  position: relative; flex: none;
+  height: 32px; padding: 0 9px; gap: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--ke-line); border-radius: 7px; background: #fff;
+  color: #4b5158; cursor: pointer; font-size: 12.5px; line-height: 1; letter-spacing: .2px;
+  transition: background .15s, color .15s, border-color .15s;
 }
-.ke.ke-tb-can-r .ke-tb-tail::before { opacity: 1; }
-/* 遮住工具栏右侧 padding 区域，避免滚动内容从尾部后面露出 */
-.ke-tb-tail::after { content: ''; position: absolute; top: 0; bottom: 0; right: -16px; width: 18px; background: #fff; }
-
-/* ------- 可滑动提示：左侧渐隐 + 拖拽手势 + 首次引导气泡 ------- */
-/* 高度避开底部 7px 滚动条，否则会把滚动条左端涂白 */
-.ke-tb-fades { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--ke-tb-h, 44px) - 8px); z-index: 6; pointer-events: none; overflow: hidden; }
-.ke-tb-fade { position: absolute; top: 0; bottom: 0; width: 34px; opacity: 0; transition: opacity .2s; }
-.ke-tb-fade-l { left: 0; background: linear-gradient(to right, rgba(255, 255, 255, .99) 26%, rgba(255, 255, 255, 0)); }
-.ke.ke-tb-can-l .ke-tb-fade-l { opacity: 1; }
-@media (hover: hover) and (pointer: fine) {
-  .ke.ke-tb-scrollable .ke-tb { cursor: grab; }
-  .ke.ke-tb-dragging .ke-tb, .ke.ke-tb-dragging .ke-tb .ke-btn { cursor: grabbing; }
-}
-.ke.ke-tb-dragging { user-select: none; -webkit-user-select: none; }
-.ke-tb-hint {
-  position: absolute; left: 50%; top: calc(var(--ke-tb-h, 44px) + 9px); z-index: 7;
-  transform: translateX(-50%);
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 7px 13px; border-radius: 999px;
-  background: rgba(31, 35, 41, .94); color: #fff;
-  font-size: 12.5px; line-height: 1; white-space: nowrap; letter-spacing: .2px;
-  box-shadow: 0 6px 20px rgba(16, 24, 40, .26);
+.ke-tb-more:hover { background: #f2f3f5; color: #1f2329; border-color: #dfe1e5; }
+.ke-tb-more.ke-is-open { background: var(--ke-primary-weak); border-color: var(--ke-primary); color: var(--ke-primary); }
+.ke-tb-more-dots { display: flex; gap: 2.5px; }
+.ke-tb-more-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; display: block; }
+/* 主区右缘渐隐：提示「还有工具被收起」，让裁切看起来是收纳而不是截断 */
+.ke-tb-more::before {
+  content: ''; position: absolute; right: calc(100% + 2px); top: -7px; bottom: -6px; width: 16px;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0), #fff 72%);
   pointer-events: none;
-  animation: ke-hint-in .3s cubic-bezier(.22, 1, .36, 1) both;
 }
-.ke-tb-hint::before {
-  content: ''; position: absolute; top: -5px; left: 50%; margin-left: -5px;
-  border: 5px solid transparent; border-top: 0; border-bottom-color: rgba(31, 35, 41, .94);
+.ke-tb-tail {
+  display: flex; align-items: center; gap: 4px; flex: none;
+  margin-left: auto; padding-left: 10px; box-shadow: inset 1px 0 0 var(--ke-line);
 }
-.ke-tb-hint-ico { display: flex; color: #7ee2a8; animation: ke-hint-slide 1.15s ease-in-out infinite; }
-.ke-tb-hint-ico svg { width: 15px; height: 15px; display: block; }
-.ke-tb-hint.ke-is-out { animation: ke-hint-out .24s ease-in both; }
-@keyframes ke-hint-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.96); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-}
-@keyframes ke-hint-out {
-  to { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.96); }
-}
-@keyframes ke-hint-slide {
-  0%, 100% { transform: translateX(-2.5px); }
-  50% { transform: translateX(2.5px); }
-}
+/* 窄容器：尾栏与「更多」只留图标，把宽度让回主区（title 提示仍在） */
+.ke-tb-tight .ke-tb-tail .ke-btn-text, .ke-tb-tight .ke-tb-more-text { display: none; }
+.ke-tb-tight .ke-tb-tail { padding-left: 8px; gap: 2px; }
+.ke-tb-tight .ke-tb-tail .ke-btn { min-width: 32px; padding: 0 6px; }
+.ke-tb-tight .ke-tb-more { min-width: 32px; padding: 0 8px; }
 .ke-btn {
   position: relative; flex: none;
-  height: 30px; min-width: 30px; padding: 0 6px;
+  height: 32px; min-width: 32px; padding: 0 6px;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   border: 0; border-radius: 6px; background: transparent; color: #4b5158;
   cursor: pointer; font-size: 13px; line-height: 1; transition: background .15s, color .15s;
@@ -197,7 +237,7 @@
 .ke-hd-sample { display: block; color: #1f2329; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
 .ke-hd-meta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: #a2a8b3; }
 .ke-hd-label { color: #6b7280; }
-.ke-hd-row .s-body { font-size: 15px; }
+.ke-hd-row .s-body { font-size: ${DEFAULT_FONT_SIZE}px; }
 .ke-hd-row .s-h1 { font-size: 21px; font-weight: 700; }
 .ke-hd-row .s-h2 { font-size: 18px; font-weight: 700; }
 .ke-hd-row .s-h3 { font-size: 16px; font-weight: 600; }
@@ -215,7 +255,41 @@
 .ke-panel-icon .ke-ico { width: 13px; height: 13px; }
 .ke-panel-icon + .ke-panel-note { margin-left: 8px; }
 
+/* 下拉选择面板：宽度固定，内容过长时在面板内横向滚动（否则会被根节点 overflow:hidden 裁掉） */
+.ke-panel-select { width: 300px; box-sizing: border-box; }
+.ke-panel-select .ke-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ke-panel-select .ke-panel-note { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ke-panel-select .ke-sel-search { margin-bottom: 8px; }
+.ke-panel-select .ke-sel-body { overflow: auto; }
+.ke-panel-select .ke-sel-row { width: max-content; min-width: 100%; box-sizing: border-box; }
+.ke-panel-select .ke-sel-label, .ke-panel-select .ke-sel-desc { overflow: visible; text-overflow: clip; }
+/* 工具多时在面板内滚动，绝不越过可视带 */
+.ke-panel-more {
+  width: 268px; box-sizing: border-box;
+  display: flex; flex-direction: column;
+  max-height: var(--ke-pop-max, none);
+}
+.ke-more-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+  max-height: 264px; overflow-y: auto; overscroll-behavior: contain;
+  min-height: 0; flex: 1 1 auto;
+  margin: 0 -4px; padding: 0 4px;
+}
+.ke-more-grid::-webkit-scrollbar { width: 6px; }
+.ke-more-grid::-webkit-scrollbar-thumb { background: rgba(16, 24, 40, .18); border-radius: 3px; }
+.ke-more-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 9px 4px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: #4b5158; cursor: pointer; font: inherit;
+  transition: background .13s, color .13s;
+}
+.ke-more-cell:hover { background: #f2f3f5; color: #1f2329; }
+.ke-more-cell.ke-is-active { background: var(--ke-primary-weak); color: var(--ke-primary); }
+.ke-more-cell:disabled { opacity: .38; cursor: not-allowed; }
+.ke-more-cell:focus-visible { outline: 2px solid var(--ke-primary); outline-offset: -1px; }
+.ke-more-ico { display: flex; align-items: center; justify-content: center; height: 18px; }
+.ke-more-ico .ke-ico { width: 17px; height: 17px; }
+.ke-more-label { font-size: 11.5px; line-height: 1; letter-spacing: .2px; white-space: nowrap; }
 .ke-code-panel .ke-sel-search { margin-bottom: 8px; }
 .ke-code-list { display: flex; flex-direction: column; max-height: 252px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
 .ke-code-panel .ke-panel-hint { margin-top: 10px; }
@@ -308,6 +382,26 @@
 .ke-drop-ico .ke-ico { width: 24px; height: 24px; color: var(--ke-primary); }
 .ke-drop-title { font-size: 13px; color: #4b5158; }
 .ke-drop-sub { font-size: 11.5px; color: #a2a8b3; }
+/* .ke-drop 是 flex，hidden 属性需要显式关掉 display 才生效 */
+.ke-drop[hidden], .ke-media-file[hidden], .ke-cover-row[hidden] { display: none; }
+
+/* -------- 视频上传：已选文件 + 封面（可选） -------- */
+.ke-media-file { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ke-muted); }
+.ke-media-file b { flex: 1 1 auto; min-width: 0; color: #1f2329; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ke-media-file-reset { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--ke-line); border-radius: 12px; background: #fff; color: #6b7280; font-size: 12px; cursor: pointer; }
+.ke-media-file-reset:hover { border-color: var(--ke-primary); color: var(--ke-primary); }
+.ke-cover-row { display: flex; align-items: center; gap: 10px; }
+.ke-cover-thumb {
+  flex: none; width: 64px; height: 40px; border: 1px dashed #d6dade; border-radius: 6px;
+  background: #fbfcfd center/cover no-repeat; overflow: hidden;
+}
+.ke-cover-thumb[data-k-empty]::after { content: '封面'; display: flex; align-items: center; justify-content: center; height: 100%; font-size: 11px; color: #b8bec7; }
+.ke-cover-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ke-cover-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ke-cover-pick { height: 26px; padding: 0 10px; font-size: 12px; }
+.ke-cover-hint { font-size: 11.5px; color: #a2a8b3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ke-cover-clear { flex: none; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: transparent; color: #9aa2ad; font-size: 12px; cursor: pointer; }
+.ke-cover-clear:hover { color: #e53e3e; background: rgba(0, 0, 0, .04); }
 .ke-field { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ke-field-label { flex: none; width: 34px; font-size: 12px; color: var(--ke-muted); }
 .ke-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #4b5158; margin-bottom: 4px; }
@@ -345,7 +439,7 @@
   width: min(100%, max(calc(var(--ke-paper) + 64px), calc(100% - var(--ke-paper-gap) * 2)));
   max-width: var(--ke-paper-max, none);
 }
-.ke-content { outline: none; font-size: 17px; line-height: 1.75; color: var(--ke-text); word-break: break-word; }
+.ke-content { outline: none; font-size: ${DEFAULT_FONT_SIZE}px; line-height: 1.75; color: var(--ke-text); word-break: break-word; }
 .ke-content:empty::before,
 .ke-content[data-placeholder].ke-is-empty::before {
   content: attr(data-placeholder); color: #b8bec7; pointer-events: none;
@@ -365,7 +459,7 @@
 }
 .ke-content a { color: #576b95; text-decoration: none; border-bottom: 1px solid rgba(87,107,149,.35); }
 .ke-content hr { border: 0; border-top: 1px solid var(--ke-line); margin: 24px 0; }
-.ke-content code { background: #f2f3f5; border-radius: 4px; padding: 2px 6px; font-size: 14px; font-family: 'SFMono-Regular', Consolas, Menlo, monospace; color: #c7254e; }
+.ke-content code { background: #f2f3f5; border-radius: 4px; padding: 2px 6px; font-size: ${DEFAULT_FONT_SIZE - 1}px; font-family: 'SFMono-Regular', Consolas, Menlo, monospace; color: #c7254e; }
 .ke-content pre {
   position: relative;
   background: #282c34; color: #e6e6e6; padding: 14px 16px; border-radius: 8px; overflow-x: auto;
@@ -530,24 +624,26 @@
 .ke-preview-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid var(--ke-line); font-size: 12px; color: var(--ke-muted); }
 .ke-preview-body { flex: 1; overflow: auto; padding: 20px; }
 .ke-preview-frame { margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: var(--ke-shadow); padding: 22px 20px; transition: width .2s ease; }
-.ke-preview-frame .ke-content { font-size: 17px; line-height: 1.75; color: var(--ke-text); }
+.ke-preview-frame .ke-content { font-size: ${DEFAULT_FONT_SIZE}px; line-height: 1.75; color: var(--ke-text); }
 .ke-preview-frame { min-height: 120px; }
 
 /* ---------------- ReadOnly / disabled ---------------- */
-.ke-is-readonly .ke-tb .ke-btn, .ke-is-readonly .ke-tb .ke-select { pointer-events: none; opacity: .45; }
+.ke-is-readonly .ke-tb .ke-btn, .ke-is-readonly .ke-tb .ke-select, .ke-is-readonly .ke-tb .ke-tb-more { pointer-events: none; opacity: .45; }
 .ke-is-readonly .ke-content { cursor: default; }
 /* 源码模式下正文类按钮置灰，仅保留源码/预览/全屏 */
 .ke-is-source .ke-tb .ke-btn:not([data-k-item="source"]):not([data-k-item="preview"]):not([data-k-item="fullscreen"]),
-.ke-is-source .ke-tb .ke-btn-label { pointer-events: none; opacity: .35; }
+.ke-is-source .ke-tb .ke-btn-label,
+.ke-is-source .ke-tb .ke-tb-more { pointer-events: none; opacity: .35; }
 .ke-is-source .ke-tb .ke-tb-sep { opacity: .4; }
 .ke-btn[data-k-item="source"].ke-is-active { background: var(--ke-primary); color: #fff; }
 .ke-btn[data-k-item="source"].ke-is-active:hover { background: #06b35a; }
 
 /* ---------------- Mobile ---------------- */
 @media (max-width: 640px) {
-  .ke-tb { padding: 4px 6px; gap: 0; }
-  .ke-btn, .ke-select { height: 28px; min-width: 28px; }
-  .ke-tb-sep { margin: 0 2px; }
+  .ke-tb { padding: 5px 8px; gap: 5px; }
+  .ke-btn, .ke-select { height: 30px; min-width: 30px; }
+  .ke-tb-more { height: 30px; padding: 0 8px; }
+  .ke-tb-sep { margin: 0 4px; }
   .ke-scroll { padding: 12px 8px 18px; }
   .ke-paper { padding: 16px 14px; border-radius: 6px; }
   .ke-content { font-size: 16px; }
@@ -566,79 +662,6 @@
     style.textContent = CSS$1;
     document.head.appendChild(style);
     injected = true;
-  }
-  const uid = (prefix = "k") => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  function debounce(fn, wait = 300) {
-    let timer = null;
-    const wrapped = (...args) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => fn(...args), wait);
-    };
-    wrapped.cancel = () => clearTimeout(timer);
-    wrapped.flush = (...args) => {
-      clearTimeout(timer);
-      fn(...args);
-    };
-    return wrapped;
-  }
-  const clamp$1 = (num, min, max) => Math.min(Math.max(num, min), max);
-  function formatSize(bytes) {
-    if (!bytes && bytes !== 0) return "-";
-    const units = ["B", "KB", "MB", "GB"];
-    let i = 0;
-    let value = bytes;
-    while (value >= 1024 && i < units.length - 1) {
-      value /= 1024;
-      i += 1;
-    }
-    return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)}${units[i]}`;
-  }
-  function h(spec, attrs = {}, children = []) {
-    let tag = "div";
-    let className = "";
-    const parts = String(spec).split(".");
-    tag = parts[0] || "div";
-    className = parts.slice(1).join(" ");
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, val] of Object.entries(attrs || {})) {
-      if (val === void 0 || val === null || val === false) continue;
-      if (key === "class") node.className = `${node.className} ${val}`.trim();
-      else if (key === "style" && typeof val === "object") Object.assign(node.style, val);
-      else if (key === "html") node.innerHTML = val;
-      else if (key === "text") node.textContent = val;
-      else if (key === "dataset") Object.assign(node.dataset, val);
-      else if (key.startsWith("on") && typeof val === "function") node.addEventListener(key.slice(2).toLowerCase(), val);
-      else node.setAttribute(key, val === true ? "" : String(val));
-    }
-    const list = Array.isArray(children) ? children : [children];
-    for (const child of list) {
-      if (child === null || child === void 0 || child === false) continue;
-      node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
-    }
-    return node;
-  }
-  function getMediaAlign(img) {
-    if (!img) return "left";
-    const ml = img.style.marginLeft;
-    const mr = img.style.marginRight;
-    if (ml === "auto" && mr === "auto") return "center";
-    if (ml === "auto") return "right";
-    return "left";
-  }
-  function setMediaAlign(img, align) {
-    if (!img) return;
-    img.style.maxWidth = "100%";
-    if (align === "center") {
-      img.style.marginLeft = "auto";
-      img.style.marginRight = "auto";
-    } else if (align === "right") {
-      img.style.marginLeft = "auto";
-      img.style.marginRight = "0";
-    } else {
-      img.style.marginLeft = "0";
-      img.style.marginRight = "auto";
-    }
   }
   const S = (d) => `<svg class="ke-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const icons = {
@@ -2527,6 +2550,14 @@ ${items}
       const box = anchor.getBoundingClientRect();
       const visTop = Math.max(0, -rootBox.top);
       const visBottom = Math.min(rootBox.height, window.innerHeight - rootBox.top);
+      if (rootBox.width > 0) {
+        const limit = Math.max(160, Math.min(rootBox.width, window.innerWidth) - 16);
+        const inner = this.el.firstElementChild;
+        if (inner) {
+          inner.style.removeProperty("max-width");
+          if (inner.getBoundingClientRect().width > limit) inner.style.maxWidth = `${limit}px`;
+        }
+      }
       const popBox = this.el.getBoundingClientRect();
       let left = box.left - rootBox.left;
       if (align === "center") left = box.left - rootBox.left + box.width / 2 - popBox.width / 2;
@@ -2904,21 +2935,41 @@ ${items}
     return wrap;
   }
   function fontSizePanel(sizes, { value, onPick }) {
-    const wrap = panel("字号", h("span.ke-panel-note", { text: value ? `${value}px` : "默认 17px" }));
+    const current = Number(value) || DEFAULT_FONT_SIZE;
+    const wrap = panel("字号", h("span.ke-panel-note", { text: `${current}px` }));
     wrap.classList.add("ke-panel-wide");
     const grid = h("div.ke-size-grid");
     sizes.forEach((size) => {
       const btn2 = h("button.ke-size-cell", { type: "button", text: String(size), onclick: () => onPick(size) });
       btn2.style.fontSize = `${Math.min(20, 10 + size / 6)}px`;
-      if (Number(value) === size) btn2.classList.add("ke-is-active");
+      if (current === size) btn2.classList.add("ke-is-active");
       grid.appendChild(btn2);
     });
     wrap.appendChild(grid);
     wrap.appendChild(divider());
-    wrap.appendChild(h("div.ke-panel-hint", { text: "仅作用于选中的文字；未选中时对新输入的文字生效" }));
+    wrap.appendChild(h("div.ke-panel-hint", { text: `当前 ${current}px；仅作用于选中的文字，未选中时对新输入的文字生效` }));
     return wrap;
   }
   ({ text: THEME_COLORS.map((x) => x[0]), bg: BG_COLORS.map((x) => x[0]) });
+  function moreToolsPanel({ items, onPick }) {
+    const wrap = panel("更多工具", h("span.ke-panel-note", { text: `${items.length} 项` }));
+    wrap.classList.add("ke-panel-more");
+    const grid = h("div.ke-more-grid");
+    for (const item of items) {
+      const cell = h("button.ke-more-cell", { type: "button", title: item.title || item.label, dataset: { kTray: item.name } });
+      const ico = h("span.ke-more-ico");
+      if (item.icon) ico.innerHTML = item.icon;
+      else ico.appendChild(h("span", { class: item.glyphClass || "ke-glyph", text: item.glyph || item.label.slice(0, 1) }));
+      cell.appendChild(ico);
+      cell.appendChild(h("span.ke-more-label", { text: item.label }));
+      if (item.active) cell.classList.add("ke-is-active");
+      if (item.disabled) cell.disabled = true;
+      cell.addEventListener("click", () => onPick(item.name));
+      grid.appendChild(cell);
+    }
+    wrap.appendChild(grid);
+    return wrap;
+  }
   function tablePanel(onPick, { cols = 10, rows = 8 } = {}) {
     const wrap = panel("插入表格", h("span.ke-panel-note", { text: "最大 10×8" }));
     const grid = h("div.ke-table-grid", { style: { gridTemplateColumns: `repeat(${cols}, 18px)` } });
@@ -2954,7 +3005,7 @@ ${items}
     mark(0, 0);
     return wrap;
   }
-  function mediaPanel(kind, { onFiles, onUrl, multiple, hint, maxText }) {
+  function mediaPanel(kind, { onFiles, onUrl, multiple, hint, maxText, imageAccept, videoAccept }) {
     const isImage = kind === "image";
     const wrap = panel(isImage ? "插入图片" : "插入视频");
     wrap.classList.add("ke-panel-wide", "ke-panel-media");
@@ -2965,30 +3016,123 @@ ${items}
       h("div.ke-drop-title", { text: isImage ? "点击选择图片，或拖拽到此处" : "点击选择视频，或拖拽到此处" }),
       h("div.ke-drop-sub", { text: [maxText, hint].filter(Boolean).join(" · ") })
     ]);
-    const pickBtn = h("button.ke-btn-primary", {
-      type: "button",
-      text: isImage ? "选择图片" : "选择视频",
-      onclick: () => onFiles(null)
-    });
-    drop.addEventListener("click", () => onFiles(null));
     drop.addEventListener("dragover", (event) => {
       event.preventDefault();
       drop.classList.add("ke-is-over");
     });
     drop.addEventListener("dragleave", () => drop.classList.remove("ke-is-over"));
-    drop.addEventListener("drop", (event) => {
-      var _a, _b;
-      event.preventDefault();
-      drop.classList.remove("ke-is-over");
-      if ((_b = (_a = event.dataTransfer) == null ? void 0 : _a.files) == null ? void 0 : _b.length) onFiles(event.dataTransfer.files);
-    });
-    local.append(drop, h("div.ke-panel-foot", {}, [pickBtn, h("span.ke-panel-hint", { text: multiple ? "可一次插入多张" : "单文件大文件将自动分片上传" })]));
+    if (isImage) {
+      drop.addEventListener("click", () => onFiles(null));
+      drop.addEventListener("drop", (event) => {
+        var _a, _b;
+        event.preventDefault();
+        drop.classList.remove("ke-is-over");
+        if ((_b = (_a = event.dataTransfer) == null ? void 0 : _a.files) == null ? void 0 : _b.length) onFiles(event.dataTransfer.files);
+      });
+      local.append(drop, h("div.ke-panel-foot", {}, [
+        h("button.ke-btn-primary", { type: "button", text: "选择图片", onclick: () => onFiles(null) }),
+        h("span.ke-panel-hint", { text: multiple ? "可一次插入多张" : "单文件大文件将自动分片上传" })
+      ]));
+    } else {
+      let videoFile = null;
+      let coverFile = null;
+      let coverPreview = null;
+      const videoInput = h("input", { type: "file", accept: videoAccept || "video/*", style: { display: "none" } });
+      const coverInput = h("input", { type: "file", accept: imageAccept || "image/*", style: { display: "none" } });
+      const fileName = h("b", { text: "" });
+      const fileRow = h("div.ke-media-file", { hidden: true }, [
+        fileName,
+        h("button.ke-media-file-reset", { type: "button", text: "重选", onclick: () => videoInput.click() })
+      ]);
+      const coverThumb = h("div.ke-cover-thumb", { "data-k-empty": "" });
+      const coverHint = h("span.ke-cover-hint", { text: "可选，不选则显示视频首帧" });
+      const coverClear = h("button.ke-cover-clear", { type: "button", text: "移除", hidden: true });
+      const coverRow = h("div.ke-cover-row", {}, [
+        coverThumb,
+        h("div.ke-cover-main", {}, [
+          h("button.ke-btn-ghost.ke-cover-pick", { type: "button", text: "选择封面图", onclick: () => coverInput.click() }),
+          coverHint
+        ]),
+        coverClear
+      ]);
+      const submitBtn = h("button.ke-btn-primary", { type: "button", text: "插入视频", disabled: true });
+      const setVideo = (file) => {
+        videoFile = file;
+        if (!file) {
+          fileRow.hidden = true;
+          drop.hidden = false;
+          submitBtn.disabled = true;
+          return;
+        }
+        fileName.textContent = `${file.name || "未命名视频"}（${formatSize(file.size)}）`;
+        fileRow.hidden = false;
+        drop.hidden = true;
+        submitBtn.disabled = false;
+      };
+      const clearCover = () => {
+        coverFile = null;
+        coverThumb.textContent = "";
+        coverThumb.setAttribute("data-k-empty", "");
+        coverClear.hidden = true;
+        coverHint.textContent = "可选，不选则显示视频首帧";
+        if (coverPreview) {
+          URL.revokeObjectURL(coverPreview);
+          coverPreview = null;
+        }
+      };
+      drop.addEventListener("click", () => videoInput.click());
+      drop.addEventListener("drop", (event) => {
+        var _a, _b;
+        event.preventDefault();
+        drop.classList.remove("ke-is-over");
+        const file = (_b = (_a = event.dataTransfer) == null ? void 0 : _a.files) == null ? void 0 : _b[0];
+        if (file) setVideo(file);
+      });
+      videoInput.addEventListener("change", () => {
+        var _a;
+        const file = (_a = videoInput.files) == null ? void 0 : _a[0];
+        videoInput.value = "";
+        if (file) setVideo(file);
+      });
+      coverInput.addEventListener("change", () => {
+        var _a;
+        const file = (_a = coverInput.files) == null ? void 0 : _a[0];
+        coverInput.value = "";
+        if (!file) return;
+        if (!/^image\//i.test(file.type) && !/\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(file.name || "")) {
+          coverHint.textContent = "封面需为图片文件（JPG / PNG / WebP）";
+          return;
+        }
+        clearCover();
+        coverFile = file;
+        coverPreview = URL.createObjectURL(file);
+        coverThumb.removeAttribute("data-k-empty");
+        coverThumb.appendChild(h("img", { src: coverPreview, alt: "" }));
+        coverClear.hidden = false;
+        coverHint.textContent = `${file.name || "封面图"}（${formatSize(file.size)}）`;
+      });
+      coverClear.addEventListener("click", clearCover);
+      submitBtn.addEventListener("click", () => {
+        if (!videoFile) return;
+        onFiles([videoFile], { poster: coverFile });
+      });
+      local.append(
+        videoInput,
+        coverInput,
+        drop,
+        fileRow,
+        h("div.ke-panel-sect", { text: "视频封面" }),
+        coverRow,
+        h("div.ke-panel-foot", {}, [submitBtn, h("span.ke-panel-hint", { text: "大文件将自动分片上传" })])
+      );
+    }
     const urlInput = h("input.ke-input", {
       type: "url",
       placeholder: isImage ? "https://example.com/photo.jpg" : "https://example.com/video.mp4",
       "data-k-autofocus": ""
     });
     const nameInput = h("input.ke-input", { type: "text", placeholder: isImage ? "图片描述（可选，作为 alt）" : "视频标题（可选）" });
+    const posterInput = isImage ? null : h("input.ke-input", { type: "url", placeholder: "封面图地址 https://…/cover.jpg（可选）" });
     const status = h("div.ke-link-status", { text: "粘贴链接后自动校验可访问性" });
     const insertBtn = h("button.ke-btn-primary", { type: "button", text: "插入", disabled: true });
     let timer = null;
@@ -3026,7 +3170,7 @@ ${items}
         urlInput.focus();
         return;
       }
-      onUrl({ url, name: nameInput.value.trim() });
+      onUrl({ url, name: nameInput.value.trim(), poster: posterInput ? normalizeUrl(posterInput.value) || "" : "" });
     };
     insertBtn.addEventListener("click", submit);
     net.addEventListener("keydown", (event) => {
@@ -3038,6 +3182,7 @@ ${items}
     net.append(
       h("div.ke-field", {}, [h("span.ke-field-label", { text: "地址" }), urlInput]),
       h("div.ke-field", {}, [h("span.ke-field-label", { text: isImage ? "描述" : "标题" }), nameInput]),
+      posterInput ? h("div.ke-field", {}, [h("span.ke-field-label", { text: "封面" }), posterInput]) : null,
       status,
       h("div.ke-panel-foot", {}, [insertBtn, h("span.ke-panel-hint", { text: "外链由源站提供，不占用上传配额" })])
     );
@@ -3128,8 +3273,10 @@ ${items}
   function selectPanel({ title, note, searchable, width, remote, value, load, reload, linkOf, onPick, emptyText }) {
     const wrap = panel(title);
     wrap.classList.add("ke-panel-wide", "ke-panel-select");
-    if (width) wrap.style.width = `${Math.min(420, Math.max(200, Number(width)))}px`;
+    if (Number(width) > 0) wrap.style.width = `${Math.min(420, Math.max(200, Number(width)))}px`;
     const head = wrap.querySelector(".ke-panel-head");
+    const titleEl = head.querySelector(".ke-panel-title");
+    if (titleEl) titleEl.title = title;
     const countEl = h("span.ke-panel-note", { text: note || "" });
     if (remote) {
       head.appendChild(h("button.ke-panel-icon", {
@@ -3981,10 +4128,37 @@ ${items}
     else window.open(url, "_blank", "noopener,noreferrer");
   }
   const CARET = '<svg class="ke-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
-  const SCROLL_HINT_KEY = "keditor.toolbarScrollHint";
-  const SCROLL_HINT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 4 12l4 5"/><path d="M16 7l4 5-4 5"/><path d="M4 12h16"/></svg>';
+  const OVERFLOW_ORDER = [
+    // 低频工具：最先收起
+    "hr",
+    "clear",
+    "alignJustify",
+    "quote",
+    "code",
+    "table",
+    "video",
+    "strike",
+    "alignRight",
+    "alignCenter",
+    // ↓ 没指定位置的自定义按钮插在这一档收起：比低频工具重要，但不如核心排版
+    "ul",
+    "ol",
+    "backColor",
+    "foreColor",
+    "image",
+    "link",
+    "italic",
+    "alignLeft",
+    "underline",
+    "redo",
+    "undo",
+    "bold",
+    "fontsize",
+    "heading"
+  ];
+  const CUSTOM_BEFORE = "ul";
   const HEADINGS = [
-    { value: "p", label: "正文", desc: "默认段落 · 17px，正文内容都用它", sample: "正文示例文字", sampleClass: "s-body" },
+    { value: "p", label: "正文", desc: `默认段落 · ${DEFAULT_FONT_SIZE}px，正文内容都用它`, sample: "正文示例文字", sampleClass: "s-body" },
     { value: "h1", label: "标题一", desc: "大标题 · 22px 加粗，全文主标题（建议只用一次）", sample: "标题一示例", sampleClass: "s-h1" },
     { value: "h2", label: "标题二", desc: "章节标题 · 20px 加粗，划分小节", sample: "标题二示例", sampleClass: "s-h2" },
     { value: "h3", label: "标题三", desc: "小标题 · 18px 加粗，章节内的层级", sample: "标题三示例", sampleClass: "s-h3" }
@@ -4027,45 +4201,49 @@ ${items}
     "fullscreen"
   ];
   const ITEMS = {
-    undo: { icon: "undo", title: "撤销 (⌘/Ctrl+Z)", run: (e) => e.undo(), active: (s) => !!s.canUndo, enabled: (s) => s.canUndo },
-    redo: { icon: "redo", title: "重做 (⌘/Ctrl+Shift+Z)", run: (e) => e.redo(), active: (s) => !!s.canRedo, enabled: (s) => s.canRedo },
-    bold: { glyph: ["B", "ke-glyph"], title: "加粗 (⌘/Ctrl+B)", cmd: "bold", active: (s) => s.bold },
-    italic: { glyph: ["I", "ke-glyph ke-glyph-i"], title: "斜体 (⌘/Ctrl+I)", cmd: "italic", active: (s) => s.italic },
-    underline: { glyph: ["U", "ke-glyph ke-glyph-u"], title: "下划线 (⌘/Ctrl+U)", cmd: "underline", active: (s) => s.underline },
-    strike: { glyph: ["S", "ke-glyph ke-glyph-s"], title: "删除线", cmd: "strike", active: (s) => s.strikeThrough },
-    alignLeft: { icon: "alignLeft", title: "左对齐", run: (e) => e.commands.setAlign("left"), active: (s) => s.align === "left" },
-    alignCenter: { icon: "alignCenter", title: "居中", run: (e) => e.commands.setAlign("center"), active: (s) => s.align === "center" },
-    alignRight: { icon: "alignRight", title: "右对齐", run: (e) => e.commands.setAlign("right"), active: (s) => s.align === "right" },
-    alignJustify: { icon: "alignJustify", title: "两端对齐", run: (e) => e.commands.setAlign("justify"), active: (s) => s.align === "justify" },
-    ul: { icon: "ul", title: "无序列表", run: (e) => e.commands.toggleList("unordered"), active: (s) => s.ul },
-    ol: { icon: "ol", title: "有序列表", run: (e) => e.commands.toggleList("ordered"), active: (s) => s.ol },
-    quote: { icon: "quote", title: "引用", run: (e) => e.commands.toggleBlockquote(), active: (s) => s.block === "blockquote" },
-    link: { icon: "link", title: "插入链接", run: (e) => e.toolbar.openLink(), active: (s) => s.link, toggles: true },
-    image: { icon: "image", title: "图片（本地上传 / 网络链接）", run: (e) => e.toolbar.openMedia("image"), toggles: true },
-    video: { icon: "video", title: "视频（本地上传 / 网络链接，支持分片上传）", run: (e) => e.toolbar.openMedia("video"), toggles: true },
-    table: { icon: "table", title: "插入表格", run: (e) => e.toolbar.openTable(), toggles: true },
-    code: { icon: "code", title: "代码块（选择语言并语法高亮）", run: (e) => e.toolbar.openCode(), active: (s) => s.inCode, toggles: true },
-    markdown: { icon: "markdown", text: "导入MD", title: "导入 Markdown 文件 / 粘贴 Markdown 文本，转为 HTML 显示（.md / .txt）", run: (e) => e.toolbar.openMarkdown(), toggles: true },
-    hr: { icon: "hr", title: "分割线", run: (e) => e.commands.insertDivider() },
-    clear: { icon: "clear", title: "清除格式", run: (e) => e.commands.clearFormat() },
-    source: { icon: "source", title: "查看 / 编辑 HTML 源码（⌘/Ctrl+Shift+K）", text: "源码", run: (e) => e.toggleSource(), active: (s) => s.source },
-    preview: { icon: "preview", title: "预览效果（手机 / 平板 / 电脑宽度）", text: "预览", run: (e) => e.togglePreview(), active: (s) => s.preview },
+    undo: { label: "撤销", icon: "undo", title: "撤销 (⌘/Ctrl+Z)", run: (e) => e.undo(), active: (s) => !!s.canUndo, enabled: (s) => s.canUndo },
+    redo: { label: "重做", icon: "redo", title: "重做 (⌘/Ctrl+Shift+Z)", run: (e) => e.redo(), active: (s) => !!s.canRedo, enabled: (s) => s.canRedo },
+    bold: { label: "加粗", glyph: ["B", "ke-glyph"], title: "加粗 (⌘/Ctrl+B)", cmd: "bold", active: (s) => s.bold },
+    italic: { label: "斜体", glyph: ["I", "ke-glyph ke-glyph-i"], title: "斜体 (⌘/Ctrl+I)", cmd: "italic", active: (s) => s.italic },
+    underline: { label: "下划线", glyph: ["U", "ke-glyph ke-glyph-u"], title: "下划线 (⌘/Ctrl+U)", cmd: "underline", active: (s) => s.underline },
+    strike: { label: "删除线", glyph: ["S", "ke-glyph ke-glyph-s"], title: "删除线", cmd: "strike", active: (s) => s.strikeThrough },
+    alignLeft: { label: "左对齐", icon: "alignLeft", title: "左对齐", run: (e) => e.commands.setAlign("left"), active: (s) => s.align === "left" },
+    alignCenter: { label: "居中", icon: "alignCenter", title: "居中", run: (e) => e.commands.setAlign("center"), active: (s) => s.align === "center" },
+    alignRight: { label: "右对齐", icon: "alignRight", title: "右对齐", run: (e) => e.commands.setAlign("right"), active: (s) => s.align === "right" },
+    alignJustify: { label: "两端对齐", icon: "alignJustify", title: "两端对齐", run: (e) => e.commands.setAlign("justify"), active: (s) => s.align === "justify" },
+    ul: { label: "无序列表", icon: "ul", title: "无序列表", run: (e) => e.commands.toggleList("unordered"), active: (s) => s.ul },
+    ol: { label: "有序列表", icon: "ol", title: "有序列表", run: (e) => e.commands.toggleList("ordered"), active: (s) => s.ol },
+    quote: { label: "引用", icon: "quote", title: "引用", run: (e) => e.commands.toggleBlockquote(), active: (s) => s.block === "blockquote" },
+    link: { label: "链接", icon: "link", title: "插入链接", run: (e) => e.toolbar.openLink(), active: (s) => s.link, toggles: true },
+    image: { label: "图片", icon: "image", title: "图片（本地上传 / 网络链接）", run: (e) => e.toolbar.openMedia("image"), toggles: true },
+    video: { label: "视频", icon: "video", title: "视频（本地上传 / 网络链接，可设置封面，支持分片上传）", run: (e) => e.toolbar.openMedia("video"), toggles: true },
+    table: { label: "表格", icon: "table", title: "插入表格", run: (e) => e.toolbar.openTable(), toggles: true },
+    code: { label: "代码块", icon: "code", title: "代码块（选择语言并语法高亮）", run: (e) => e.toolbar.openCode(), active: (s) => s.inCode, toggles: true },
+    markdown: { label: "导入MD", icon: "markdown", text: "导入MD", title: "导入 Markdown 文件 / 粘贴 Markdown 文本，转为 HTML 显示（.md / .txt）", run: (e) => e.toolbar.openMarkdown(), toggles: true },
+    hr: { label: "分割线", icon: "hr", title: "分割线", run: (e) => e.commands.insertDivider() },
+    clear: { label: "清除格式", icon: "clear", title: "清除格式", run: (e) => e.commands.clearFormat() },
+    source: { label: "源码", icon: "source", title: "查看 / 编辑 HTML 源码（⌘/Ctrl+Shift+K）", text: "源码", run: (e) => e.toggleSource(), active: (s) => s.source },
+    preview: { label: "预览", icon: "preview", title: "预览效果（手机 / 平板 / 电脑宽度）", text: "预览", run: (e) => e.togglePreview(), active: (s) => s.preview },
     // 默认工具栏已不包含，可用 toolbar / position 显式摆放
-    fullscreen: { icon: "expand", title: "全屏编辑", text: "全屏", run: (e) => e.toggleFullscreen(), active: (s) => s.fullscreen },
-    foreColor: { pop: "fore", title: "字体颜色", toggles: true, swatch: "fore" },
-    backColor: { pop: "back", title: "背景高亮色", toggles: true, swatch: "back" }
+    fullscreen: { label: "全屏", icon: "expand", title: "全屏编辑", text: "全屏", run: (e) => e.toggleFullscreen(), active: (s) => s.fullscreen },
+    heading: { label: "段落", icon: "format", title: "段落样式：正文 / 标题一 / 标题二 / 标题三", run: (e) => e.toolbar.openHeading() },
+    fontsize: { label: "字号", icon: "format", title: "字号", run: (e) => e.toolbar.openFontSize() },
+    foreColor: { label: "字体色", pop: "fore", trayIcon: "foreColor", title: "字体颜色", toggles: true, swatch: "fore" },
+    backColor: { label: "高亮色", pop: "back", trayIcon: "backColor", title: "背景高亮色", toggles: true, swatch: "back" }
   };
   class Toolbar {
-    constructor(editor, items = DEFAULT_TOOLBAR, customButtons = []) {
+    constructor(editor, items = DEFAULT_TOOLBAR, customButtons = [], pinnedButtons = null) {
       this.editor = editor;
       this.buttons = /* @__PURE__ */ new Map();
       this.custom = /* @__PURE__ */ new Map();
       this.colorState = { foreColor: "#3f3f3f", backColor: "#f6c344" };
       this.recent = { foreColor: [], backColor: [] };
+      this.runtimeAdded = /* @__PURE__ */ new Set();
+      this.pinned = new Set(pinnedButtons || []);
       this.el = editor.tbEl;
       for (const spec of customButtons) this.registerCustom(spec);
       this.build(items);
-      this.setupScrollHints();
+      this.setupLayout();
     }
     build(items) {
       const group = h("div.ke-tb-group");
@@ -4106,6 +4284,25 @@ ${items}
         entry.button = this.buildCustomButton(entry);
         this.insertButton(entry.button, entry.spec.position);
       }
+      if (this.tailEl && !this.tailEl.children.length) {
+        this.tailEl.remove();
+        this.tailEl = null;
+      }
+      this.moreEl = h("button.ke-tb-more", {
+        type: "button",
+        title: "更多工具",
+        "aria-haspopup": "true",
+        "data-k-more": "",
+        hidden: true,
+        onclick: (event) => {
+          event.preventDefault();
+          this.openMore();
+        }
+      }, [
+        h("span.ke-tb-more-dots", { html: "<i></i><i></i><i></i>" }),
+        h("span.ke-tb-more-text", { text: "更多" })
+      ]);
+      this.el.insertBefore(this.moreEl, this.tailEl || null);
     }
     buildButton(name, spec) {
       const button = h("button.ke-btn", {
@@ -4113,12 +4310,8 @@ ${items}
         title: spec.title,
         "data-k-item": name,
         onclick: (event) => {
-          var _a;
           event.preventDefault();
-          if (spec.pop) this.toggleColor(name, button);
-          else if (spec.cmd) this.editor.commands.toggleMark(spec.cmd);
-          else (_a = spec.run) == null ? void 0 : _a.call(spec, this.editor);
-          if (!spec.toggles) this.editor.popover.close();
+          this.runItem(name, button);
         }
       });
       if (spec.icon) button.innerHTML = icon(spec.icon);
@@ -4143,6 +4336,192 @@ ${items}
     paintButton(button, kind, color) {
       if (!button || !color) return;
       button.style.setProperty(kind === "fore" ? "--ke-fore" : "--ke-back", color);
+    }
+    /** 统一执行入口：工具栏按钮与「更多」托盘的格子共用同一套行为 */
+    runItem(name, anchorEl) {
+      var _a;
+      const custom = this.custom.get(name);
+      if (custom) {
+        if (custom.spec.type === "select") this.openCustom(name);
+        else this.runCustomButton(custom.spec);
+        return;
+      }
+      const spec = ITEMS[name];
+      if (!spec) return;
+      if (spec.pop) {
+        this.toggleColor(name, anchorEl || this.anchorFor(name));
+        return;
+      }
+      if (spec.cmd) this.editor.commands.toggleMark(spec.cmd);
+      else (_a = spec.run) == null ? void 0 : _a.call(spec, this.editor);
+      if (!spec.toggles) this.editor.popover.close();
+    }
+    /** 面板锚点：按钮被收进「更多」时改用「更多」按钮（隐藏节点的位置算不出来） */
+    anchorFor(name) {
+      if (this.trayNames && this.trayNames.has(name)) return this.moreEl;
+      return this.buttons.get(name) || this.moreEl || this.el;
+    }
+    /* ---------------- 溢出收纳 ---------------- */
+    /**
+     * 按容器宽度排布：主区放不下的工具按 OVERFLOW_ORDER 依次收进「更多」。
+     * 只切换 hidden、不移动节点 —— 按钮引用、面板锚点、状态同步都不受影响。
+     */
+    layout() {
+      const group = this.groupEl;
+      if (!group || !group.isConnected || !this.moreEl) return;
+      const tight = this.el.clientWidth < 760;
+      if (this.editor.el) this.editor.el.classList.toggle("ke-tb-tight", tight);
+      const kids = [...group.children];
+      for (const node of kids) node.hidden = false;
+      this.moreEl.hidden = true;
+      this.overflowNames = [];
+      this.trayNames = /* @__PURE__ */ new Set();
+      if (group.scrollWidth <= group.clientWidth + 1) {
+        this.cleanSeps();
+        return;
+      }
+      this.moreEl.hidden = false;
+      const items = kids.filter((node) => node.dataset.kItem && true);
+      const lookup = new Map(items.map((node) => [node.dataset.kItem, node]));
+      const listed = new Set(OVERFLOW_ORDER);
+      const runtime = this.runtimeAdded || /* @__PURE__ */ new Set();
+      const pinned = (name) => this.pinned.has(name);
+      const unlisted = items.filter((node) => {
+        const name = node.dataset.kItem;
+        return !listed.has(name) && !runtime.has(name) && !pinned(name);
+      });
+      const kept = items.filter((node) => pinned(node.dataset.kItem) && !runtime.has(node.dataset.kItem));
+      const queue = [];
+      const queued = /* @__PURE__ */ new Set();
+      const push = (node) => {
+        if (!node || queued.has(node.dataset.kItem)) return;
+        queued.add(node.dataset.kItem);
+        queue.push(node);
+      };
+      for (const name of OVERFLOW_ORDER) {
+        if (name === CUSTOM_BEFORE) for (const node of unlisted) push(node);
+        push(lookup.get(name));
+      }
+      for (const node of items) if (!runtime.has(node.dataset.kItem) && !pinned(node.dataset.kItem)) push(node);
+      for (const node of kept) push(node);
+      for (const node of items) if (runtime.has(node.dataset.kItem)) push(node);
+      for (const node of queue) {
+        node.hidden = true;
+        this.overflowNames.push(node.dataset.kItem);
+        this.cleanSeps();
+        if (group.scrollWidth <= group.clientWidth + 1) break;
+      }
+      for (let i = this.overflowNames.length - 1; i >= 0; i -= 1) {
+        const node = lookup.get(this.overflowNames[i]);
+        if (!node) continue;
+        node.hidden = false;
+        this.cleanSeps();
+        if (group.scrollWidth > group.clientWidth + 1) {
+          node.hidden = true;
+          this.cleanSeps();
+          continue;
+        }
+        this.overflowNames.splice(i, 1);
+      }
+      this.trayNames = new Set(this.overflowNames);
+    }
+    /** 收起的按钮会留下空档：只保留两侧都有可见按钮的分隔符 */
+    cleanSeps() {
+      const kids = [...this.groupEl.children];
+      const isItem = (node) => !node.classList.contains("ke-tb-sep");
+      const after = new Array(kids.length + 1).fill(false);
+      for (let i = kids.length - 1; i >= 0; i -= 1) after[i] = after[i + 1] || isItem(kids[i]) && !kids[i].hidden;
+      let anyBefore = false;
+      let lastShown = false;
+      kids.forEach((node, i) => {
+        if (isItem(node)) {
+          if (!node.hidden) {
+            anyBefore = true;
+            lastShown = false;
+          }
+          return;
+        }
+        const show = anyBefore && after[i + 1] && !lastShown;
+        node.hidden = !show;
+        if (show) {
+          lastShown = true;
+          anyBefore = false;
+        }
+      });
+    }
+    /** 托盘条目：带上当前高亮/禁用态，与工具栏按钮保持一致 */
+    trayItems(names) {
+      const state = this.editor.getState();
+      return names.map((name) => {
+        var _a;
+        const custom = this.custom.get(name);
+        if (custom) {
+          const spec2 = custom.spec;
+          return {
+            name,
+            icon: spec2.icon ? /</.test(spec2.icon) ? spec2.icon : icon(spec2.icon) : "",
+            label: spec2.text || spec2.title || name,
+            title: spec2.title,
+            active: spec2.active ? !!spec2.active(state, this.editor) : false,
+            disabled: spec2.enabled ? !spec2.enabled(state, this.editor) : false
+          };
+        }
+        const spec = ITEMS[name];
+        const isSize = name === "fontsize";
+        const block = name === "heading" ? HEADINGS.find((x) => x.value === state.block) : null;
+        return {
+          name,
+          icon: spec.trayIcon ? icon(spec.trayIcon) : spec.icon ? icon(spec.icon) : "",
+          glyph: isSize ? String(state.fontSize || DEFAULT_FONT_SIZE) : spec.glyph ? spec.glyph[0] : "",
+          glyphClass: isSize ? "ke-glyph ke-glyph-size" : spec.glyph ? spec.glyph[1] : "",
+          label: spec.label || name,
+          title: block ? `段落样式：${block.label}` : spec.title,
+          active: !!((_a = spec.active) == null ? void 0 : _a.call(spec, state)),
+          disabled: spec.enabled ? !spec.enabled(state) : false
+        };
+      });
+    }
+    openMore() {
+      const names = this.trayOrder();
+      if (!names.length) return;
+      this.togglePop("more", this.moreEl, () => moreToolsPanel({ items: this.trayItems(names), onPick: (name) => this.pickTray(name) }));
+    }
+    /** 托盘顺序跟工具栏左右顺序一致，用户按位置找得到，而不是按「谁先被收起」 */
+    trayOrder() {
+      const pos = new Map([...this.groupEl.children].map((node, i) => [node.dataset.kItem, i]));
+      return [...this.overflowNames || []].sort((a, b) => (pos.get(a) ?? 999) - (pos.get(b) ?? 999));
+    }
+    /** 托盘点击：先关托盘再执行，面板锚点稳定落在「更多」按钮上 */
+    pickTray(name) {
+      this.editor.popover.close();
+      this.runItem(name, this.moreEl);
+    }
+    setupLayout() {
+      var _a;
+      const tb = this.el;
+      if (!tb.isConnected) return;
+      this.lastW = tb.clientWidth;
+      this.onTbResize = () => {
+        const width = tb.clientWidth;
+        if (width === this.lastW) return;
+        this.lastW = width;
+        this.layout();
+      };
+      if (typeof ResizeObserver !== "undefined") {
+        this.tbRO = new ResizeObserver(this.onTbResize);
+        this.tbRO.observe(tb);
+      }
+      this.layout();
+      requestAnimationFrame(() => {
+        this.lastW = tb.clientWidth;
+        this.layout();
+      });
+      if (typeof document !== "undefined" && ((_a = document.fonts) == null ? void 0 : _a.ready)) {
+        document.fonts.ready.then(() => {
+          if (tb.isConnected) this.layout();
+        }).catch(() => {
+        });
+      }
     }
     /* ---------------- 下拉面板 ---------------- */
     openPop(anchor, builder, options = {}) {
@@ -4176,21 +4555,24 @@ ${items}
         dataset: { kPop: "heading" },
         onclick: (event) => {
           event.preventDefault();
-          this.togglePop("heading", button, () => headingPanel(HEADINGS, {
-            value: this.editor.getState().block,
-            onPick: (value) => {
-              this.editor.restoreSelection();
-              this.editor.commands.setHeading(value);
-              this.editor.popover.close();
-              this.editor.refresh();
-            }
-          }));
+          this.openHeading();
         }
       });
       button.innerHTML = `<span class="ke-btn-text">${current.label}</span>${CARET}`;
       this.headingEl = button;
       this.buttons.set("heading", button);
       return button;
+    }
+    openHeading() {
+      this.togglePop("heading", this.anchorFor("heading"), () => headingPanel(HEADINGS, {
+        value: this.editor.getState().block,
+        onPick: (value) => {
+          this.editor.restoreSelection();
+          this.editor.commands.setHeading(value);
+          this.editor.popover.close();
+          this.editor.refresh();
+        }
+      }));
     }
     buildFontSize() {
       const button = h("button.ke-btn.ke-btn-label", {
@@ -4200,21 +4582,24 @@ ${items}
         dataset: { kPop: "fontsize" },
         onclick: (event) => {
           event.preventDefault();
-          this.togglePop("fontsize", button, () => fontSizePanel(FONT_SIZES, {
-            value: this.editor.getState().fontSize,
-            onPick: (size) => {
-              this.editor.restoreSelection();
-              this.editor.commands.setFontSize(Number(size));
-              this.editor.popover.close();
-              this.editor.refresh();
-            }
-          }));
+          this.openFontSize();
         }
       });
       button.innerHTML = `<span class="ke-btn-text">字号</span>${CARET}`;
       this.fontSizeEl = button;
       this.buttons.set("fontsize", button);
       return button;
+    }
+    openFontSize() {
+      this.togglePop("fontsize", this.anchorFor("fontsize"), () => fontSizePanel(FONT_SIZES, {
+        value: this.editor.getState().fontSize || DEFAULT_FONT_SIZE,
+        onPick: (size) => {
+          this.editor.restoreSelection();
+          this.editor.commands.setFontSize(Number(size));
+          this.editor.popover.close();
+          this.editor.refresh();
+        }
+      }));
     }
     /* ---------------- 自定义按钮 ---------------- */
     /** 登记一个自定义按钮规格；统一在此规范化，保证配置与 addButton 两条路径行为一致 */
@@ -4269,11 +4654,10 @@ ${items}
     openCustom(name) {
       const entry = this.custom.get(name);
       if (!entry) return;
-      this.revealButton(entry.button);
       const { spec, rt } = entry;
       const remote = !!(spec.load || spec.url);
       const fetcher = ({ force } = {}) => loadItems(spec, this.editor, rt, { force });
-      this.togglePop(name, entry.button, () => selectPanel({
+      this.togglePop(name, this.anchorFor(name), () => selectPanel({
         title: spec.title,
         note: spec.note || "",
         searchable: spec.searchable,
@@ -4312,15 +4696,14 @@ ${items}
     }
     /** 运行时新增自定义按钮；位置取 options.at ?? spec.position（默认追加到主分组末尾） */
     addButton(spec, options = {}) {
-      var _a;
       const entry = this.registerCustom(spec);
       if (!entry) return null;
       if (entry.button) entry.button.remove();
       entry.button = this.buildCustomButton(entry);
       const where = options.at !== void 0 ? options.at : normalizePosition(options) ?? entry.spec.position;
       this.insertButton(entry.button, where, { withSep: where == null });
+      this.runtimeAdded.add(entry.spec.name);
       this.revealButton(entry.button);
-      (_a = this.syncScrollHints) == null ? void 0 : _a.call(this);
       return entry.button;
     }
     /** 工具栏内可定位的节点（主区 → 尾区的视觉顺序，不含分隔符） */
@@ -4362,42 +4745,34 @@ ${items}
     }
     /** 运行时把任意按钮（内置或自定义）移到指定位置 */
     moveButton(name, where) {
-      var _a, _b;
+      var _a;
       const node = this.buttonNodes().find((item) => item.dataset.kItem === String(name));
       if (!node) return false;
+      if (where !== void 0) this.pinned.add(String(name));
       node.remove();
       this.insertButton(node, where === void 0 ? ((_a = this.custom.get(String(name))) == null ? void 0 : _a.spec.position) ?? null : where);
       this.revealButton(node);
-      (_b = this.syncScrollHints) == null ? void 0 : _b.call(this);
       return true;
     }
-    /** 工具栏溢出时把按钮滚进可视区（避开 sticky 尾栏的遮挡） */
-    revealButton(button) {
-      const tb = this.el;
-      if (!tb || !button || !button.isConnected) return;
-      const max = tb.scrollWidth - tb.clientWidth;
-      if (max <= 1) return;
-      const tailW = this.tailEl ? this.tailEl.offsetWidth : 0;
-      const left = button.offsetLeft;
-      const right = left + button.offsetWidth;
-      const viewR = tb.scrollLeft + tb.clientWidth - tailW;
-      if (right > viewR - 4) tb.scrollLeft = Math.min(max, right - tb.clientWidth + tailW + 10);
-      else if (left < tb.scrollLeft + 4) tb.scrollLeft = Math.max(0, left - 10);
+    /** 布局已改为「放不下就收进更多」，这里只负责让收纳结果保持最新 */
+    revealButton() {
+      this.layout();
     }
     /** 移除自定义按钮并中断其未完成的请求 */
     removeButton(name) {
-      var _a, _b, _c, _d;
+      var _a, _b, _c;
       const entry = this.custom.get(name);
       if (!entry) return false;
       abortRuntime(entry.rt);
-      if (this.editor.popover.anchor === entry.button) this.editor.popover.close();
+      if (this.editor.popover.anchor === this.anchorFor(name)) this.editor.popover.close();
       const prev = (_a = entry.button) == null ? void 0 : _a.previousElementSibling;
       const next = (_b = entry.button) == null ? void 0 : _b.nextElementSibling;
       (_c = entry.button) == null ? void 0 : _c.remove();
       if (prev && prev.classList.contains("ke-tb-sep") && (!next || next.classList.contains("ke-tb-sep"))) prev.remove();
       this.buttons.delete(name);
       this.custom.delete(name);
-      (_d = this.syncScrollHints) == null ? void 0 : _d.call(this);
+      this.runtimeAdded.delete(name);
+      this.layout();
       return true;
     }
     /** 外部灌入下拉数据（接口在编辑器之外请求时用），并刷新已打开的面板 */
@@ -4405,7 +4780,7 @@ ${items}
       const entry = this.custom.get(name);
       if (!entry) return null;
       const list = setRuntimeItems(entry.rt, items);
-      if (this.editor.popover.isOpen && this.editor.popover.anchor === entry.button) {
+      if (this.editor.popover.isOpen && this.editor.popover.anchor === this.anchorFor(name)) {
         this.editor.popover.close();
         this.openCustom(name);
       }
@@ -4458,7 +4833,7 @@ ${items}
      * （代码块对象在打开面板时就锁定，避免面板抢焦点后选区丢失）
      */
     openCode() {
-      const button = this.buttons.get("code");
+      const button = this.anchorFor("code");
       const block = codeBlockAt(this.editor.root);
       this.togglePop("code", button, () => codePanel({
         languages: this.editor.codeLanguages(),
@@ -4479,7 +4854,7 @@ ${items}
      * （转换与落点模式都复用 options.markdown，保证面板与 API 行为一致）
      */
     openMarkdown() {
-      const button = this.buttons.get("markdown");
+      const button = this.anchorFor("markdown");
       const editor = this.editor;
       const config = editor.options.markdown;
       this.togglePop("markdown", button, () => markdownPanel({
@@ -4499,7 +4874,7 @@ ${items}
       }));
     }
     openTable() {
-      const button = this.buttons.get("table");
+      const button = this.anchorFor("table");
       this.togglePop("table", button, () => tablePanel((cols, rows) => {
         this.editor.restoreSelection();
         this.editor.commands.insertTable(cols, rows);
@@ -4507,7 +4882,7 @@ ${items}
       }));
     }
     openLink() {
-      const button = this.buttons.get("link");
+      const button = this.anchorFor("link");
       const state = this.editor.getState();
       const existing = state.linkUrl;
       this.togglePop("link", button, () => linkPanel({
@@ -4529,22 +4904,24 @@ ${items}
     }
     /** 图片 / 视频：本地上传 + 网络链接输入 */
     openMedia(kind) {
-      const button = this.buttons.get(kind);
+      const button = this.anchorFor(kind);
       const editor = this.editor;
       const options = editor.options;
       this.togglePop(kind, button, () => mediaPanel(kind, {
         multiple: kind === "image",
         maxText: `${kind === "image" ? "图片" : "视频"}上限 ${formatLimit(kind === "image" ? options.maxImageSize : options.maxVideoSize)}`,
         hint: kind === "image" ? "支持 PNG / JPG / GIF / WebP / SVG" : "支持 MP4 / MOV / WebM，大文件自动分片",
-        onFiles: (files) => {
+        imageAccept: options.imageAccept,
+        videoAccept: options.videoAccept,
+        onFiles: (files, meta = {}) => {
           editor.popover.close();
-          if (files && files.length) editor.media.addFiles([...files]);
+          if (files && files.length) editor.media.addFiles([...files], { poster: meta.poster || null });
           else editor.media.pickFiles(kind);
         },
-        onUrl: ({ url, name }) => {
+        onUrl: ({ url, name, poster }) => {
           editor.popover.close();
           editor.restoreSelection();
-          editor.media.insertFromUrl(kind, url, name);
+          editor.media.insertFromUrl(kind, url, name, poster);
         }
       }));
     }
@@ -4573,158 +4950,25 @@ ${items}
       }
       if (this.fontSizeEl) {
         const label = this.fontSizeEl.querySelector(".ke-btn-text");
-        if (label) label.textContent = state.fontSize ? `${state.fontSize}px` : "字号";
+        if (label) label.textContent = `${state.fontSize || DEFAULT_FONT_SIZE}px`;
+        this.fontSizeEl.title = `字号（当前 ${state.fontSize || DEFAULT_FONT_SIZE}px，默认 ${DEFAULT_FONT_SIZE}px）`;
       }
       if (state.linkUrl) {
         const btn2 = this.buttons.get("link");
         btn2 == null ? void 0 : btn2.classList.add("ke-is-active");
       }
     }
-    /* ---------------- 可滑动提示 ---------------- */
-    /**
-     * 工具栏溢出时给出四重可发现性提示：
-     * 常显滚动条（CSS）、右侧被遮工具的动态阴影、左侧渐隐、鼠标拖拽，
-     * 外加首次加载的引导气泡。
-     */
-    setupScrollHints() {
-      const tb = this.el;
-      const host = this.editor.el;
-      if (!tb.isConnected) return;
-      this.scrollFades = h("div.ke-tb-fades", { "aria-hidden": "true" }, [h("i.ke-tb-fade ke-tb-fade-l")]);
-      tb.insertAdjacentElement("afterend", this.scrollFades);
-      this.syncScrollHints = () => {
-        if (!tb.isConnected || !host.isConnected) return;
-        const max = tb.scrollWidth - tb.clientWidth;
-        const overflow = max > 1;
-        const left = tb.scrollLeft;
-        host.classList.toggle("ke-tb-scrollable", overflow);
-        host.classList.toggle("ke-tb-can-l", overflow && left > 1);
-        host.classList.toggle("ke-tb-can-r", overflow && left < max - 1);
-        host.style.setProperty("--ke-tb-h", `${tb.offsetHeight}px`);
-        if (overflow && !this.hintSettled) this.showScrollHint();
-      };
-      this.onTbScroll = () => {
-        this.syncScrollHints();
-        this.hideScrollHint();
-      };
-      tb.addEventListener("scroll", this.onTbScroll, { passive: true });
-      if (typeof ResizeObserver !== "undefined") {
-        this.tbRO = new ResizeObserver(() => this.syncScrollHints());
-        this.tbRO.observe(tb);
-      }
-      this.onTbPointerDown = (event) => {
-        this.hideScrollHint();
-        this.startDragScroll(event);
-      };
-      tb.addEventListener("pointerdown", this.onTbPointerDown);
-      requestAnimationFrame(this.syncScrollHints);
-    }
-    /** 鼠标按住拖动平移工具栏（触屏已有原生滑动，不介入） */
-    startDragScroll(event) {
-      const tb = this.el;
-      const host = this.editor.el;
-      if (event.button !== 0 || event.pointerType !== "mouse") return;
-      if (tb.scrollWidth <= tb.clientWidth + 1) return;
-      if (event.target.closest("input, textarea, select")) return;
-      const startX = event.clientX;
-      const startLeft = tb.scrollLeft;
-      let dragging = false;
-      const move = (ev) => {
-        var _a;
-        const dx = ev.clientX - startX;
-        if (!dragging) {
-          if (Math.abs(dx) < 5) return;
-          dragging = true;
-          try {
-            tb.setPointerCapture(event.pointerId);
-          } catch {
-          }
-          host.classList.add("ke-tb-dragging");
-          (_a = this.editor.popover) == null ? void 0 : _a.close();
-        }
-        ev.preventDefault();
-        tb.scrollLeft = startLeft - dx;
-      };
-      const up = () => {
-        tb.removeEventListener("pointermove", move);
-        tb.removeEventListener("pointerup", up);
-        tb.removeEventListener("pointercancel", up);
-        host.classList.remove("ke-tb-dragging");
-        if (!dragging) return;
-        try {
-          tb.releasePointerCapture(event.pointerId);
-        } catch {
-        }
-        const stop = (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          release();
-        };
-        const release = () => {
-          clearTimeout(fallback);
-          tb.removeEventListener("click", stop, true);
-        };
-        const fallback = setTimeout(release, 400);
-        tb.addEventListener("click", stop, true);
-      };
-      tb.addEventListener("pointermove", move);
-      tb.addEventListener("pointerup", up);
-      tb.addEventListener("pointercancel", up);
-    }
-    showScrollHint() {
-      this.hintSettled = true;
-      let seen = false;
-      try {
-        seen = localStorage.getItem(SCROLL_HINT_KEY) === "1";
-      } catch {
-      }
-      if (seen) return;
-      this.hintEl = h("div.ke-tb-hint", { "aria-hidden": "true" }, [
-        h("span.ke-tb-hint-ico", { html: SCROLL_HINT_ICON }),
-        h("span", { text: "工具栏可左右滑动" })
-      ]);
-      this.editor.el.appendChild(this.hintEl);
-      this.hintTimer = setTimeout(() => this.hideScrollHint(), 3800);
-    }
-    hideScrollHint() {
-      if (this.hintTimer) {
-        clearTimeout(this.hintTimer);
-        this.hintTimer = null;
-      }
-      const pill = this.hintEl;
-      if (!pill) return;
-      this.hintEl = null;
-      try {
-        localStorage.setItem(SCROLL_HINT_KEY, "1");
-      } catch {
-      }
-      pill.classList.add("ke-is-out");
-      setTimeout(() => pill.remove(), 260);
-    }
     destroy() {
-      var _a, _b, _c;
       const tb = this.el;
       if (this.tbRO) {
         this.tbRO.disconnect();
         this.tbRO = null;
       }
-      if (this.hintTimer) {
-        clearTimeout(this.hintTimer);
-        this.hintTimer = null;
-      }
-      if (this.onTbScroll) tb.removeEventListener("scroll", this.onTbScroll);
-      if (this.onTbPointerDown) tb.removeEventListener("pointerdown", this.onTbPointerDown);
       for (const entry of this.custom.values()) abortRuntime(entry.rt);
       this.custom.clear();
-      (_a = this.scrollFades) == null ? void 0 : _a.remove();
-      (_b = this.hintEl) == null ? void 0 : _b.remove();
-      this.scrollFades = null;
-      this.hintEl = null;
-      const host = (_c = this.editor) == null ? void 0 : _c.el;
-      if (host) {
-        host.classList.remove("ke-tb-scrollable", "ke-tb-can-l", "ke-tb-can-r", "ke-tb-dragging");
-        host.style.removeProperty("--ke-tb-h");
-      }
+      this.moreEl = null;
+      this.overflowNames = [];
+      this.trayNames = /* @__PURE__ */ new Set();
       tb.innerHTML = "";
       this.buttons.clear();
     }
@@ -5258,7 +5502,7 @@ ${items}
       this.input.multiple = kind === "image";
       this.input.click();
     }
-    async addFiles(files) {
+    async addFiles(files, options = {}) {
       const accepted = [];
       for (const file of files) {
         const kind = this.kindOf(file);
@@ -5266,11 +5510,14 @@ ${items}
         if (error) this.editor.toast.warn(error);
         else accepted.push({ file, kind });
       }
-      for (const item of accepted) await this.upload(item.file, item.kind);
+      for (const item of accepted) await this.upload(item.file, item.kind, options);
       return accepted.length;
     }
-    /** 插入占位并上传，返回结果（失败/取消返回 null） */
-    async upload(file, kind) {
+    /**
+     * 插入占位并上传，返回结果（失败/取消返回 null）
+     * @param {{poster?: File}} [options] poster：视频封面图，视频传完后自动上传并写入 <video poster>
+     */
+    async upload(file, kind, { poster = null } = {}) {
       const holder = kind === "image" ? this.createImageHolder() : this.createVideoHolder();
       this.editor.focus();
       insertNode(this.editor.root, holder);
@@ -5279,6 +5526,7 @@ ${items}
         file,
         kind,
         holder,
+        poster: poster || null,
         ctrl: new AbortController(),
         previewUrl: URL.createObjectURL(file)
       };
@@ -5305,6 +5553,7 @@ ${items}
         if (!(url == null ? void 0 : url.url)) throw new Error("上传结果缺少 url");
         this.finish(task, { ...url, size: target.size });
         editor.emit("uploaddone", { file, kind, url: url.url });
+        if (kind === "video" && task.poster) await this.applyCover(holder, task.poster);
         return url;
       } catch (error) {
         if ((error == null ? void 0 : error.name) === "AbortError") {
@@ -5415,7 +5664,7 @@ ${items}
         img.addEventListener("dblclick", () => lightbox(img.src));
         holder.appendChild(img);
       } else {
-        const video = h("video", { src: url, controls: "", playsinline: "", preload: "metadata", "data-k-name": file.name || "" });
+        const video = h("video", { src: url, poster: result.poster || null, controls: "", playsinline: "", preload: "metadata", "data-k-name": file.name || "" });
         const body = h("div.ke-video-body", {}, [
           h("div.ke-video-head", {}, [h("span", { text: file.name || "视频" }), h("span.ke-video-size", { text: formatSize(result.size || file.size) })]),
           video
@@ -5459,11 +5708,49 @@ ${items}
         this.remove(task);
       }
     }
+    /**
+     * 给视频卡片设置封面：先本地预览，上传成功后换成正式地址
+     * 失败时回退为「无封面」，视频本身保留
+     */
+    async applyCover(holder, file, { silent = false } = {}) {
+      var _a;
+      const editor = this.editor;
+      const video = (_a = holder == null ? void 0 : holder.querySelector) == null ? void 0 : _a.call(holder, "video");
+      if (!video || !file) return null;
+      if (this.kindOf(file) !== "image") {
+        if (!silent) editor.toast.warn("封面需为图片文件");
+        return null;
+      }
+      const over = this.check(file, "image");
+      if (over) {
+        if (!silent) editor.toast.warn(over);
+        return null;
+      }
+      const local = URL.createObjectURL(file);
+      video.setAttribute("poster", local);
+      editor.emit("coverstart", { file });
+      try {
+        const result = await editor.uploader.upload(file, {});
+        const url = typeof result === "string" ? result : result == null ? void 0 : result.url;
+        if (!url) throw new Error("封面上传结果缺少 url");
+        video.setAttribute("poster", url);
+        editor.emit("coverdone", { file, url });
+        if (!silent) editor.toast.ok("已设置视频封面");
+        return url;
+      } catch (error) {
+        video.removeAttribute("poster");
+        editor.emit("covererror", { file, error });
+        if (!silent) editor.toast.warn((error == null ? void 0 : error.message) || "封面上传失败，视频已保留");
+        return null;
+      } finally {
+        if (video.getAttribute("poster") !== local) URL.revokeObjectURL(local);
+      }
+    }
     /** 从网络链接插入（工具栏「网络链接」入口） */
-    insertFromUrl(kind, url, name = "") {
-      const node = kind === "image" ? this.insertImageUrl(url, name) : this.insertVideoUrl(url, name || "网络视频");
-      this.editor.toast.ok(kind === "image" ? "已插入网络图片" : "已插入网络视频");
-      this.editor.emit("insertmedia", { kind, url, node });
+    insertFromUrl(kind, url, name = "", poster = "") {
+      const node = kind === "image" ? this.insertImageUrl(url, name) : this.insertVideoUrl(url, name || "网络视频", poster);
+      this.editor.toast.ok(kind === "image" ? "已插入网络图片" : poster ? "已插入网络视频（含封面）" : "已插入网络视频");
+      this.editor.emit("insertmedia", { kind, url, poster, node });
       return node;
     }
     insertImageUrl(url, alt = "") {
@@ -5474,8 +5761,8 @@ ${items}
       this.editor.commitHistory();
       return figure;
     }
-    insertVideoUrl(url, label = "视频") {
-      const video = h("video", { src: url, controls: "", playsinline: "", preload: "metadata" });
+    insertVideoUrl(url, label = "视频", poster = "") {
+      const video = h("video", { src: url, poster: poster || null, controls: "", playsinline: "", preload: "metadata" });
       const card = h("div.ke-video-card", { "data-k-media": "video", "data-k-state": "done", "data-k-url": url, contenteditable: "false" }, [
         h("div.ke-video-body", {}, [h("div.ke-video-head", {}, [h("span", { text: label })]), video])
       ]);
@@ -5593,6 +5880,8 @@ ${items}
         size: file.size,
         name: file.name,
         key: typeof result === "object" ? result.key : void 0,
+        poster: typeof result === "object" ? result.poster : void 0,
+        duration: typeof result === "object" ? result.duration : void 0,
         raw: result
       };
     }
@@ -6237,7 +6526,7 @@ ${items}
       this.uploader = uploads.pipeline;
       this.media = createMedia(this);
       this.history = new History(this.root, { limit: this.options.historyLimit });
-      this.toolbar = new Toolbar(this, this.options.toolbar, this.options.customButtons);
+      this.toolbar = new Toolbar(this, this.options.toolbar, this.options.customButtons, this.options.pinnedButtons);
       this.source = new SourcePanel(this);
       this.previewPanel = new PreviewOverlay(this);
       this.bubble = new MediaBubble(this);
@@ -6771,8 +7060,8 @@ ${items}
       return this.media.insertImageUrl(url, alt);
     }
     /** 以 URL 插入视频 */
-    insertVideo(url, label = "视频") {
-      return this.media.insertVideoUrl(url, label);
+    insertVideo(url, label = "视频", poster = "") {
+      return this.media.insertVideoUrl(url, label, poster);
     }
     /** 取消全部进行中的上传 */
     cancelUploads() {
@@ -6935,14 +7224,14 @@ ${items}
   function createMedia(editor) {
     const manager = new MediaManager(editor);
     const originalUpload = manager.upload.bind(manager);
-    manager.upload = async (file, kind) => {
+    manager.upload = async (file, kind, options) => {
       const hook = editor.options.beforeUpload;
       let target = file;
       if (hook) {
         target = await hook(file, kind);
         if (target === false) return null;
       }
-      return originalUpload(target, kind);
+      return originalUpload(target, kind, options);
     };
     manager.replaceNode = async (node, file) => {
       const kind = node.dataset.kMedia === "video" ? "video" : "image";
@@ -6993,15 +7282,50 @@ ${items}
     if (Array.isArray(options.toolbar)) out.toolbar = options.toolbar;
     if (options.toolbar === false) out.toolbar = [];
     if (options.toolbar === true) out.toolbar = DEFAULT_TOOLBAR;
+    const explicit = Array.isArray(options.toolbar) ? options.toolbar : null;
+    out.pinnedButtons = new Set(
+      out.customButtons.filter((spec) => spec.position != null || explicit && explicit.includes(spec.name)).map((spec) => spec.name)
+    );
     if (out.customButtons.length && options.toolbar !== false) {
       out.toolbar = placeCustomNames(out.toolbar, out.customButtons);
     }
+    if (options.toolbar !== false) out.toolbar = applyTailSwitches(out.toolbar, options);
+    out.mdShow = tailSwitchValue(options.mdShow);
+    out.sourceShow = tailSwitchValue(options.sourceShow);
+    out.fullscreenShow = tailSwitchValue(options.fullscreenShow);
     out.height = normalizeHeight(out.height);
     out.paperWidth = clamp$1(Number(out.paperWidth) || defaults.paperWidth, 200, 8e3);
     out.paperMode = out.paperMode === "fixed" ? "fixed" : "fluid";
     out.paperGap = Number.isFinite(Number(out.paperGap)) ? clamp$1(Number(out.paperGap), 0, 600) : defaults.paperGap;
     out.paperMaxWidth = Math.max(0, Number(out.paperMaxWidth) || 0);
     return out;
+  }
+  const TAIL_SWITCHES = { markdown: "mdShow", source: "sourceShow", fullscreen: "fullscreenShow" };
+  function tailSwitchValue(value) {
+    if (value === false || value === 0 || value === "false") return false;
+    if (value === true || value === 1 || value === "true") return true;
+    return void 0;
+  }
+  function applyTailSwitches(items, options) {
+    let out = [...items];
+    for (const [name, key] of Object.entries(TAIL_SWITCHES)) {
+      const value = tailSwitchValue(options[key]);
+      if (value === void 0) continue;
+      if (!value) {
+        out = out.filter((item) => item !== name);
+        continue;
+      }
+      if (out.includes(name)) continue;
+      if (!out.includes(":tail")) out.push(":tail");
+      out.push(name);
+    }
+    return dropEmptyTail(out);
+  }
+  function dropEmptyTail(items) {
+    const at = items.indexOf(":tail");
+    if (at === -1) return items;
+    const hasTailItem = items.slice(at + 1).some(isButtonItem);
+    return hasTailItem ? items : items.filter((item) => item !== ":tail");
   }
   const isButtonItem = (key) => key !== "|" && key !== ":tail";
   function placeCustomNames(items, specs) {
@@ -7133,7 +7457,7 @@ ${items}
     });
     return root.innerHTML;
   }
-  const version = "1.0.9";
+  const version = "1.1.2";
   function create(target, options = {}) {
     return new KEditor(target, options);
   }

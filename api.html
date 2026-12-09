@@ -25,7 +25,7 @@
         <path d="M11 8.5v15M11 16.2l7.2-7.7M11 15.6l7.6 7.9" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
       </svg>
       KEditor
-      <span class="brand__ver">v1.0.10</span>
+      <span class="brand__ver">v1.1.1</span>
     </a>
 
     <nav class="nav">
@@ -148,6 +148,9 @@ const editor = KEditor.create(el, options)</code></pre>
             <tr><td><code>paperMaxWidth</code></td><td><code>number</code></td><td><code>0</code></td><td><code>fluid</code> 模式下版心最大宽度，<code>0</code> = 不限</td></tr>
             <tr><td><code>primaryColor</code></td><td><code>string</code></td><td><code>'#07c160'</code></td><td>主题色（CSS 变量 <code>--ke-primary</code>）</td></tr>
             <tr><td><code>toolbar</code></td><td><code>string[] \| false</code></td><td><code>DEFAULT_TOOLBAR</code></td><td>工具栏项，见 <a href="#toolbar">工具栏项</a>；<code>false</code> 隐藏</td></tr>
+            <tr><td><code>mdShow</code></td><td><code>boolean</code></td><td><code>true</code></td><td>尾栏「导入MD」是否显示（隐藏不影响 <code>importMarkdown()</code>）</td></tr>
+            <tr><td><code>sourceShow</code></td><td><code>boolean</code></td><td><code>true</code></td><td>尾栏「源码」是否显示</td></tr>
+            <tr><td><code>fullscreenShow</code></td><td><code>boolean</code></td><td><code>true</code></td><td>尾栏「全屏」是否显示</td></tr>
             <tr><td><code>customButtons</code></td><td><code>CustomButtonSpec[]</code></td><td><code>[]</code></td><td>自定义工具栏按钮，见 <a href="#custom-buttons">自定义工具栏按钮</a></td></tr>
             <tr><td><code>hideToolbar</code></td><td><code>boolean</code></td><td><code>false</code></td><td>隐藏工具栏</td></tr>
             <tr><td><code>hideStatusbar</code></td><td><code>boolean</code></td><td><code>false</code></td><td>隐藏底部状态栏</td></tr>
@@ -241,23 +244,49 @@ table  code  markdown  hr  clear  source  preview  fullscreen
 <pre><code>toolbar: ['undo', 'redo', '|', 'bold', 'italic', '|', 'image', 'video', ':tail', 'source']</code></pre>
       </div>
 
-      <p>工具栏始终单行显示，放不下时可<strong>左右滑动</strong>，并有四重提示保证可发现性：</p>
+      <h3>尾栏三个按钮可独立开关</h3>
 
-      <div class="table-wrap">
-        <table class="data">
-          <thead>
-            <tr><th>提示</th><th>作用</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>常显滚动条</td><td>静止时也能从滑块长度看出「还有更多工具」</td></tr>
-            <tr><td>尾部左缘渐隐 + 阴影</td><td>明确表达「有工具正藏在这块底下」，滑到最右自动消失</td></tr>
-            <tr><td>左缘渐隐</td><td>已向右滑出时提示左边还有内容</td></tr>
-            <tr><td>首次引导气泡</td><td>「工具栏可左右滑动」，3.8s 后或首次滑动后消失，<code>localStorage</code> 记忆不重复弹</td></tr>
-          </tbody>
-        </table>
+      <p>右端「导入MD / 源码 / 全屏」各有一个布尔开关，默认都显示。不传就保持默认，不会把你在 <code>toolbar</code> 里删掉的项又加回来。</p>
+
+      <div class="code-block">
+        <div class="code-block__head">
+          <span>按需隐藏尾栏按钮</span>
+          <button class="copy-btn" type="button">复制</button>
+        </div>
+<pre><code>KEditor.create('#editor', {
+  mdShow: false,          // 不要「导入MD」
+  sourceShow: false,      // 不要「源码」
+  fullscreenShow: false,  // 不要「全屏」—— 三个都关，尾栏整块消失
+})</code></pre>
       </div>
 
-      <p>鼠标还可<strong>直接按住拖动</strong>平移工具栏（光标变为抓握状）；触屏沿用系统原生滑动。<code>:tail</code> 之后的「导入MD / 源码 / 全屏」（以及 <code>position:'tail'</code> 的自定义按钮）始终吸附在右端可见。</p>
+      <table class="tbl">
+        <thead><tr><th>规则</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>false</code></td><td>移除该按钮；即使 <code>toolbar</code> 数组里显式写了也照样不显示</td></tr>
+          <tr><td><code>true</code></td><td>数组里没有就补到尾栏末尾（可给自定义 <code>toolbar</code> 单独加回某个按钮）</td></tr>
+          <tr><td>不传</td><td>原样不动：<code>toolbar</code> 里写了就显示，没写就不显示</td></tr>
+          <tr><td>三个全关</td><td>尾栏整块消失，不留空占位竖线</td></tr>
+          <tr><td>与 API 无关</td><td>只藏按钮，<code>importMarkdown()</code> / <code>toggleSource()</code> / <code>toggleFullscreen()</code> 与 <code>⌘/Ctrl+Shift+K</code> 照常可用</td></tr>
+        </tbody>
+      </table>
+
+      <p>工具栏<strong>始终单行、从不横向滚动</strong>：放不下的工具按使用频率从低到高收进尾部「更多」，点开是「图标 + 名称」的托盘，一格一下直接生效。</p>
+      <table class="tbl">
+        <thead><tr><th>规则</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>收纳顺序</td><td>分割线 → 清除格式 → 两端对齐 → 引用 → 代码块 → 表格 → 视频 → 删除线 → 右对齐 → 居中 → 列表 → 颜色 → 图片 → 链接 → 斜体 → 左对齐 → 下划线 → 重做 → 撤销 → 加粗 → 字号 → 段落</td></tr>
+          <tr><td>余量回填</td><td>收起后若还有空间，会把最重要的工具一件件放回来，不会白白空着</td></tr>
+          <tr><td>自定义按钮（写了 <code>position</code>）</td><td>显式指定过位置＝<strong>常驻</strong>：最晚让位，窄容器下也优先留在工具栏上</td></tr>
+          <tr><td>自定义按钮（没写 <code>position</code>）</td><td>排在「低频工具之后、核心排版之前」收起，不会挤掉加粗、图片、链接</td></tr>
+          <tr><td>新按钮优先</td><td><code>addButton</code> 加进来的按钮最晚被收起：只要还有空间就一定显示，让老工具先让位</td></tr>
+          <tr><td>托盘顺序</td><td>托盘里按工具栏左右顺序排列，和原位置对得上，不是按收起先后乱排</td></tr>
+          <tr><td>分隔符清理</td><td>某组工具全被收起时，孤立或相邻的分隔符一并隐藏</td></tr>
+          <tr><td>窄容器</td><td>宽度 &lt; 760px 时「导入MD / 源码 / 全屏」自动切成纯图标（<code>title</code> 保留）</td></tr>
+          <tr><td>面板锚点</td><td>被收起的工具打开下拉面板时，锚定到「更多」按钮，不会错位</td></tr>
+        </tbody>
+      </table>
+      <p><code>:tail</code> 之后的「导入MD / 源码 / 全屏」（以及 <code>position:'tail'</code> 的自定义按钮）始终固定在右端可见，不参与收纳。改变宽度会通过 <code>ResizeObserver</code> 自动重排。</p>
 
       <h3>下拉面板一览</h3>
 
@@ -268,10 +297,10 @@ table  code  markdown  hr  clear  source  preview  fullscreen
           </thead>
           <tbody>
             <tr><td><code>heading</code></td><td>展开「段落样式」面板</td><td>正文 / 标题一 / 标题二 / 标题三，每档给出<strong>真实字号预览 + 用途说明</strong>，按钮文案跟随当前段落</td></tr>
-            <tr><td><code>fontsize</code></td><td>展开「字号」面板</td><td>12–32px 网格，当前字号高亮</td></tr>
+            <tr><td><code>fontsize</code></td><td>展开「字号」面板</td><td>12–32px 网格，当前字号高亮；按钮文案显示当前实际字号，未显式设置时回落正文基准 <strong>14px</strong></td></tr>
             <tr><td><code>foreColor</code></td><td><strong>一次点击直接展开颜色面板</strong></td><td>最近使用（本次会话）+ 主题颜色 + 标准颜色，色块带中文名称 tooltip，底部为取色器 + HEX 输入 + 应用；右上角「恢复默认」清除上色</td></tr>
             <tr><td><code>backColor</code></td><td>同上（底色）</td><td>推荐底色 + 主题颜色 + 自定义；按钮上的「A」用当前底色做高亮示意</td></tr>
-            <tr><td><code>image</code> / <code>video</code></td><td>展开插入面板</td><td>两个页签：<strong>本地上传</strong>（点击或拖拽到虚线区）/ <strong>网络链接</strong>（粘贴地址即可插入，附带可访问性校验提示）</td></tr>
+            <tr><td><code>image</code> / <code>video</code></td><td>展开插入面板</td><td>两个页签：<strong>本地上传</strong>（点击或拖拽到虚线区）/ <strong>网络链接</strong>（粘贴地址即可插入，附带可访问性校验提示）；<strong>视频</strong>的本地上传可再选一张<strong>封面图</strong></td></tr>
             <tr><td><code>table</code></td><td>展开网格</td><td>10×8 规格选择，实时显示「N 列 × M 行」</td></tr>
             <tr><td><code>link</code></td><td>展开表单</td><td>文字 / 地址 / 新窗口打开，已链接时提供「移除链接」</td></tr>
             <tr><td><code>code</code></td><td>展开「插入代码块 / 代码块语言」面板</td><td>20 种语言列表（含一句话说明），支持按名称/别名搜索与键盘回车；<strong>光标不在代码块内</strong>=插入新块，<strong>光标在块内</strong>=改写该块语言</td></tr>
@@ -333,7 +362,7 @@ table  code  markdown  hr  clear  source  preview  fullscreen
             <tr><td><code>text</code></td><td><code>string</code></td><td><code>''</code></td><td>按钮文字；下拉按钮选中后会换成选项文字</td></tr>
             <tr><td><code>placeholder</code></td><td><code>string</code></td><td><code>text</code></td><td>未选中时的按钮文字</td></tr>
             <tr><td><code>icon</code></td><td><code>string</code></td><td><code>''</code></td><td>内置图标名（<code>link</code>/<code>image</code>/<code>plus</code>…）或原始 SVG 字符串</td></tr>
-            <tr><td><code>width</code></td><td><code>number</code></td><td>自适应</td><td>面板宽度 px（限定 200–420）</td></tr>
+            <tr><td><code>width</code></td><td><code>number</code></td><td><code>300</code></td><td>面板宽度 px（限定 200–420，再受编辑器宽度限制；内容过长时列表内横向滚动）</td></tr>
             <tr><td><code>searchable</code></td><td><code>boolean</code></td><td><code>false</code></td><td>面板内搜索框（对 label/desc/value/group 客户端过滤）</td></tr>
             <tr><td><code>note</code></td><td><code>string</code></td><td><code>''</code></td><td>面板右上角说明文字（未搜索时显示）</td></tr>
             <tr><td><code>emptyText</code></td><td><code>string</code></td><td><code>'暂无数据'</code></td><td>空数据提示</td></tr>
@@ -594,7 +623,7 @@ editor.lastCodeLang           // 最近选择的代码块语言</code></pre>
             <tr><td><code>focus()</code> / <code>blur()</code></td><td>聚焦 / 失焦</td></tr>
             <tr><td><code>setReadOnly(bool)</code></td><td>切换只读</td></tr>
             <tr><td><code>undo()</code> / <code>redo()</code></td><td>撤销 / 重做（含光标位置恢复）</td></tr>
-            <tr><td><code>insertImage(url, alt?)</code> / <code>insertVideo(url, label?)</code></td><td>按地址插入媒体（等同工具栏「网络链接」页签）</td></tr>
+            <tr><td><code>insertImage(url, alt?)</code> / <code>insertVideo(url, label?, poster?)</code></td><td>按地址插入媒体（等同工具栏「网络链接」页签），<code>poster</code> 为视频封面地址</td></tr>
             <tr><td><code>insertCode(code?, lang?)</code></td><td>插入代码块，光标落在块内（<code>lang</code> 省则用 <code>options.code.defaultLanguage</code>）</td></tr>
             <tr><td><code>setCodeLanguage(lang, target?)</code></td><td>改写代码块语言并重新高亮（<code>target</code> 省则取光标所在块）；返回生效语言，未命中返回 <code>null</code></td></tr>
             <tr><td><code>getCodeLanguage()</code></td><td>光标所在代码块的语言，不在块内返回 <code>''</code></td></tr>
@@ -605,6 +634,9 @@ editor.lastCodeLang           // 最近选择的代码块语言</code></pre>
             <tr><td><code>markdownOptions()</code></td><td>当前导入配置 <code>{insertMode, maxSize, auto}</code></td></tr>
             <tr><td><code>moveCaretToEnd()</code></td><td>光标 / 选区移到正文末尾（追加导入前的落点）</td></tr>
             <tr><td><code>upload(file, kind?)</code></td><td>手动触发一次上传（自动判断图片/视频）</td></tr>
+            <tr><td><code>media.upload(file, kind, {poster?})</code></td><td>上传并插入；视频可同时带封面图（<code>File</code>），视频传完后自动写入 <code>poster</code></td></tr>
+            <tr><td><code>media.applyCover(node, file, {silent?})</code></td><td>给已插入的视频补设 / 更换封面，返回封面 url（失败 <code>null</code>）</td></tr>
+            <tr><td><code>media.insertVideoUrl(url, label?, poster?)</code> / <code>media.insertFromUrl(kind, url, name?, poster?)</code></td><td>按地址插入，可带封面地址</td></tr>
             <tr><td><code>cancelUploads()</code></td><td>取消全部进行中任务</td></tr>
             <tr><td><code>counts()</code></td><td><code>{chars, words, images, videos, uploading}</code></td></tr>
             <tr><td><code>enterSource()</code> / <code>exitSource()</code> / <code>toggleSource()</code></td><td>源码模式</td></tr>
@@ -640,7 +672,8 @@ editor.lastCodeLang           // 最近选择的代码块语言</code></pre>
             <tr><td><code>uploaddone</code></td><td><code>{file, kind, url}</code></td><td>上传完成</td></tr>
             <tr><td><code>uploaderror</code></td><td><code>{file, kind, error}</code></td><td>失败（已重试后）</td></tr>
             <tr><td><code>uploadcancel</code></td><td><code>{file, kind}</code></td><td>取消</td></tr>
-            <tr><td><code>insertmedia</code></td><td><code>{kind, url, node}</code></td><td>通过「网络链接」页签插入图片/视频</td></tr>
+            <tr><td><code>insertmedia</code></td><td><code>{kind, url, poster, node}</code></td><td>通过「网络链接」页签插入图片/视频</td></tr>
+            <tr><td><code>coverstart</code> / <code>coverdone</code> / <code>covererror</code></td><td><code>{file}</code> / <code>{file, url}</code> / <code>{file, error}</code></td><td>视频封面上传开始 / 成功 / 失败</td></tr>
             <tr><td><code>sourcechange</code></td><td><code>{mode: 'source'\|'visual'}</code></td><td>源码模式切换</td></tr>
             <tr><td><code>customselect</code></td><td><code>{name, item, link, action, editor}</code></td><td>自定义下拉按钮选中一项；<code>action</code> 为 <code>'link'\|'html'\|'text'\|'open'\|'none'</code></td></tr>
             <tr><td><code>customclick</code></td><td><code>{name, editor}</code></td><td><code>type:'button'</code> 自定义按钮被点击</td></tr>
@@ -718,7 +751,7 @@ isCodeBlock(preElement)          // =&gt; true（&lt;pre&gt; 且带 data-k-lang 
           <span>window.KEditor</span>
           <button class="copy-btn" type="button">复制</button>
         </div>
-<pre><code>KEditor.version                 // '1.0.10'
+<pre><code>KEditor.version                 // '1.1.1'
 KEditor.create(el, options)    // 工厂方法，等价于 new KEditor(...)
 
 // 净化 / 格式化
@@ -848,7 +881,7 @@ editor.on('change', ({ html }) =&gt; console.log(html))</code></pre>
 
     <div class="site-footer__bottom">
       <span>MIT License © 2026 KEditor</span>
-      <span>版本 v1.0.10 · 样式随 JS 注入，无需引入 CSS</span>
+      <span>版本 v1.1.1 · 样式随 JS 注入，无需引入 CSS</span>
     </div>
   </div>
 </footer>

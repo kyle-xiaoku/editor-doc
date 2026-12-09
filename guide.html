@@ -25,7 +25,7 @@
         <path d="M11 8.5v15M11 16.2l7.2-7.7M11 15.6l7.6 7.9" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
       </svg>
       KEditor
-      <span class="brand__ver">v1.0.10</span>
+      <span class="brand__ver">v1.1.1</span>
     </a>
 
     <nav class="nav">
@@ -168,7 +168,7 @@ npm install kyle-editor vue@^3</code></pre>
             <tr><th>产物</th><th>用途</th><th>体积</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>keditor.umd.min.js</code></td><td>CDN / <code>&lt;script&gt;</code> 默认入口</td><td>192 KB / gzip 61 KB</td></tr>
+            <tr><td><code>keditor.umd.min.js</code></td><td>CDN / <code>&lt;script&gt;</code> 默认入口</td><td>199 KB / gzip 64 KB</td></tr>
             <tr><td><code>keditor.umd.js</code></td><td>同上但未压缩，便于断点调试</td><td>300 KB / gzip 78 KB</td></tr>
             <tr><td><code>keditor.es.js</code></td><td>ESM，打包器走这个</td><td>288 KB</td></tr>
             <tr><td><code>keditor.cjs</code></td><td>CommonJS</td><td>288 KB</td></tr>
@@ -287,7 +287,7 @@ const onUpload = (payload) =&gt; console.log(payload.stage, payload.percent)
         </div>
         <div class="kv__row">
           <div class="kv__key">toolbar</div>
-          <div class="kv__val">工具栏项数组，<code>false</code> 隐藏；分隔符 <code>'|'</code>，右对齐标记 <code>':tail'</code></div>
+          <div class="kv__val">工具栏项数组，<code>false</code> 隐藏；分隔符 <code>'|'</code>，右对齐标记 <code>':tail'</code>。尾栏「导入MD / 源码 / 全屏」可用 <code>mdShow</code> / <code>sourceShow</code> / <code>fullscreenShow</code> 单独关掉，见 <a href="api.html#toolbar">工具栏项</a></div>
         </div>
         <div class="kv__row">
           <div class="kv__key">readOnly</div>
@@ -412,7 +412,7 @@ const onUpload = (payload) =&gt; console.log(payload.stage, payload.percent)
 
       <h3>接口约定</h3>
 
-      <p><strong>普通上传</strong>：整包 <code>POST</code>（<code>multipart/form-data</code>），请求字段 <code>file</code>（可用 <code>fieldName</code> 改）、<code>filename</code>、<code>fileSize</code>；响应 <code>{ "url": "https://cdn/a.png" }</code>，也支持 <code>{ code: 0, data: { url } }</code>（用 <code>parse</code> 解开）。没返回 <code>url</code> 视为失败，占位块转错误态并提供「重试 / 移除」。</p>
+      <p><strong>普通上传</strong>：整包 <code>POST</code>（<code>multipart/form-data</code>），请求字段 <code>file</code>（可用 <code>fieldName</code> 改）、<code>filename</code>、<code>fileSize</code>；响应 <code>{ "url": "https://cdn/a.png" }</code>，也支持 <code>{ code: 0, data: { url } }</code>（用 <code>parse</code> 解开）；<code>key</code> / <code>poster</code> / <code>duration</code> 会被透传。没返回 <code>url</code> 视为失败，占位块转错误态并提供「重试 / 移除」。</p>
 
       <p><strong>分片上传</strong>：<strong>每个分片都 POST 到 <code>chunkUploader</code> 这一个地址</strong>。请求字段 <code>file</code>（分片二进制）、<code>identifier</code>（同一文件恒定的指纹）、<code>index</code>（从 0 起）、<code>total</code>、<code>filename</code>、<code>fileSize</code>、<code>chunkSize</code>。只要某个响应里返回非空 <code>url</code>，就代表<strong>这个文件</strong>上传成功，编辑器立刻用它替换占位块，剩余分片不再上传 —— 服务端秒传、或收齐最后一片时返回都可以。</p>
 
@@ -433,6 +433,43 @@ const onUpload = (payload) =&gt; console.log(payload.stage, payload.percent)
     mode: 'formdata',                                           // 默认 formdata；可换 'raw'
   },
 })</code></pre>
+      </div>
+
+      <h3>视频封面</h3>
+
+      <p>上传视频时可以<strong>同时设一张封面</strong>（写入 <code>&lt;video poster&gt;</code>），不设则播放器显示视频首帧。</p>
+
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>入口</th><th>操作</th><th>结果</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>面板 · 本地上传</td><td>选视频 → 「选择封面图」（可预览/移除）→「插入视频」</td><td>视频传完后自动上传封面并写入 <code>poster</code></td></tr>
+            <tr><td>面板 · 网络链接</td><td>「封面」栏填图片地址（可选）</td><td>直接写入 <code>poster</code>，不走上传</td></tr>
+            <tr><td>服务端</td><td>上传响应返回 <code>poster</code></td><td>自动采用（转码首帧等），用户手选的封面优先</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="code-block">
+        <div class="code-block__head">
+          <span>代码路径：一次传完视频 + 封面</span>
+          <button class="copy-btn" type="button">复制</button>
+        </div>
+<pre><code>// 上传时就带上封面（封面是 File）
+await editor.media.upload(videoFile, 'video', { poster: coverFile })
+
+// 给已插入的视频补设 / 更换封面
+await editor.media.applyCover(document.querySelector('[data-k-media="video"]'), newCover)
+
+// 网络视频直接带封面地址
+editor.insertVideo('https://cdn.example.com/a.mp4', '宣传片', 'https://cdn.example.com/a.jpg')</code></pre>
+      </div>
+
+      <div class="callout callout--tip">
+        <svg class="callout__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3.4v5.2c0 4.4-3 8-7.5 9.4-4.5-1.4-7.5-5-7.5-9.4V6.4L12 3Z"></path><path d="M9 12.2l2.2 2.2L15.5 10"></path></svg>
+        <p>封面只接受图片（受 <code>maxImageSize</code> 限制）；封面上传失败时<strong>视频仍保留</strong>，只提示一句。换视频不会继承旧封面，避免张冠李戴。</p>
       </div>
 
       <h3>其他写法（两条链路通用）</h3>
@@ -658,9 +695,13 @@ editor.on('customselect', ({ name, item, link, action }) =&gt; {
 })</code></pre>
       </div>
 
-      <p><code>position</code> 可以把它放到工具栏<strong>任意位置</strong>：<code>'start'</code> 最前、<code>'tail'</code> 右侧吸附尾栏（与「导入MD / 源码 / 全屏」同区）、数字索引、或者 <code>{ before }</code> / <code>{ after }</code> 锚点。锚点找不到会自动回退，不报错、不丢按钮。</p>
+      <p><code>position</code> 可以把它放到工具栏<strong>任意位置</strong>：<code>'start'</code> 最前、<code>'tail'</code> 右侧吸附尾栏（与「导入MD / 源码 / 全屏」同区）、数字索引、或者 <code>{ before }</code> / <code>{ after }</code> 锚点。锚点找不到会自动回退，不报错、不丢按钮。<strong>写了 <code>position</code> 就等于「常驻」</strong>：工具栏放不下时它们最后才收进「更多」，窄屏也优先留在工具栏上；没写位置的按钮才会先让位。</p>
 
       <p>运行时也能增删移位：<code>addButton</code> / <code>moveButton</code> / <code>removeButton</code> / <code>setButtonOptions</code> / <code>getButtonValue</code> / <code>setButtonValue</code>。完整字段说明见 <a href="api.html#custom-buttons">API 参考 · 自定义工具栏按钮</a>。</p>
+
+      <div class="callout callout--tip">
+        <p><strong>窄容器的处理是「收纳」而不是「滑动」</strong>：工具栏永远单行，放不下的工具按使用频率收进右端「更多」，点开是「图标 + 名称」的托盘。你写 <code>position</code> 指定的位置是<strong>排列顺序</strong>，不代表一定常驻可见；想让某个按钮永远可见，把它钉到 <code>position: 'tail'</code>（与「导入MD / 源码 / 全屏」同区，不参与收纳）。完整规则见 <a href="api.html#toolbar">API 参考 · 工具栏</a>。</p>
+      </div>
 
       <!-- ------------------------------------------------------------ -->
       <h2 id="save">保存与回填</h2>
@@ -813,7 +854,7 @@ editor.on('save', () =&gt; saveNow())    // ⌘/Ctrl + S 触发</code></pre>
 
     <div class="site-footer__bottom">
       <span>MIT License © 2026 KEditor</span>
-      <span>版本 v1.0.10 · 样式随 JS 注入，无需引入 CSS</span>
+      <span>版本 v1.1.1 · 样式随 JS 注入，无需引入 CSS</span>
     </div>
   </div>
 </footer>

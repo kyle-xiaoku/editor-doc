@@ -26,7 +26,7 @@
         <path d="M11 8.5v15M11 16.2l7.2-7.7M11 15.6l7.6 7.9" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"></path>
       </svg>
       KEditor
-      <span class="brand__ver">v1.0.10</span>
+      <span class="brand__ver">v1.1.2</span>
     </a>
 
     <nav class="nav">
@@ -63,12 +63,12 @@
 <!-- ================================================================= Hero -->
 <section class="hero">
   <div class="container hero__inner">
-    <span class="hero__badge"><b>v1.0.10</b> 零运行时依赖 · 样式随 JS 注入</span>
+    <span class="hero__badge"><b>v1.1.2</b> 零运行时依赖 · 样式随 JS 注入</span>
 
     <h1 class="hero__title">不只富文本编辑器，<br>更是为<em>公众号排版</em>而生</h1>
 
     <p class="hero__lead">
-      677px 正文版心、17px/1.75 行距，与公众号观感一致。图片与视频上传（整包 + 分片）、
+      677px 正文版心、14px/1.75 行距，与公众号观感一致。图片与视频上传（整包 + 分片）、
       20 种语言代码块与语法高亮、Markdown 一键导入、HTML 源码模式 —— 一个
       <span class="inline-code">&lt;script&gt;</span> 标签或一行 Vue 组件就能用上。
     </p>
@@ -116,7 +116,7 @@
 
     <div class="hero__stats">
       <div class="stat">
-        <div class="stat__num">192 KB <span>· gzip 61 KB</span></div>
+        <div class="stat__num">199 KB <span>· gzip 64 KB</span></div>
         <div class="stat__label">压缩版体积</div>
       </div>
       <div class="stat">
@@ -148,14 +148,14 @@
       <article class="fcard reveal">
         <div class="fcard__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M7 8h10M7 12h10M7 16h6"></path></svg></div>
         <h3>公众号版式</h3>
-        <p>默认 677px 正文版心、17px / 1.75 行距，窄屏自动收窄。宽屏采用 fluid 版心随容器生长，两侧留白恒定为 <code>paperGap</code>，不会留出一大块空白。</p>
+        <p>默认 677px 正文版心、14px / 1.75 行距，窄屏自动收窄。宽屏采用 fluid 版心随容器生长，两侧留白恒定为 <code>paperGap</code>，不会留出一大块空白。</p>
         <div class="fcard__meta">paperWidth · paperMode · paperGap</div>
       </article>
 
       <article class="fcard reveal">
         <div class="fcard__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M8 8l4-4 4 4"></path><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg></div>
         <h3>上传：整包 + 分片</h3>
-        <p>普通上传与分片上传<strong>各自独立配置</strong>。分片只打一个接口，响应里 <code>url</code> 非空即成功，天然支持秒传；并发、重试、取消、断点续传都在。</p>
+        <p>普通上传与分片上传<strong>各自独立配置</strong>。分片只打一个接口，响应里 <code>url</code> 非空即成功，天然支持秒传；并发、重试、取消、断点续传都在。视频还能<strong>同时带一张封面</strong>。</p>
         <div class="fcard__meta">uploader · chunkUploader · upload.mode</div>
       </article>
 
@@ -330,6 +330,10 @@ const onUpload = (payload) =&gt; console.log(payload.stage, payload.percent)
           <li>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
             <span><strong>进度、速度、取消、重试</strong>齐备，占位块失败会转错误态并提供「重试 / 移除」，不会静默当成功。</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+            <span><strong>视频可同时设封面</strong>：选视频时顺手选一张封面图写入 <code>&lt;video poster&gt;</code>，网络视频也可直接填封面地址。</span>
           </li>
           <li>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
@@ -548,7 +552,7 @@ KEditor.normalizeLang('MySQL')  // =&gt; 'sql'</code></pre>
     <div class="section-head reveal">
       <span class="eyebrow">工具栏</span>
       <h2 class="section-title">点开都是面板，不是一次性按钮</h2>
-      <p class="section-sub">工具栏始终单行显示，放不下时可左右滑动，并有常显滚动条、边缘渐隐与首次引导气泡保证可发现性；「导入MD / 源码 / 全屏」固定吸附右端。</p>
+      <p class="section-sub">工具栏单行自适应、<strong>从不横向滚动</strong>：放不下的工具按使用频率收进右端「更多」托盘，图标 + 名称一格即用；窄容器下右侧按钮自动切成图标，把宽度让回主区。</p>
     </div>
 
     <div class="matrix-block reveal">
@@ -562,7 +566,7 @@ KEditor.normalizeLang('MySQL')  // =&gt; 'sql'</code></pre>
             <tr><td><code>heading</code></td><td>正文 / 标题一 / 标题二 / 标题三，每档给出<strong>真实字号预览 + 用途说明</strong>，按钮文案跟随当前段落</td></tr>
             <tr><td><code>fontsize</code></td><td>12–32px 网格，当前字号高亮</td></tr>
             <tr><td><code>foreColor</code> / <code>backColor</code></td><td>最近使用 + 主题色 + 标准色，色块带中文名称；底部取色器 + HEX 输入 + 应用，右上角「恢复默认」</td></tr>
-            <tr><td><code>image</code> / <code>video</code></td><td>两个页签：<strong>本地上传</strong>（点击或拖拽到虚线区）/ <strong>网络链接</strong>（粘贴地址即插入，带可访问性校验）</td></tr>
+            <tr><td><code>image</code> / <code>video</code></td><td>两个页签：<strong>本地上传</strong>（点击或拖拽到虚线区）/ <strong>网络链接</strong>（粘贴地址即插入，带可访问性校验）；视频可选<strong>封面图</strong></td></tr>
             <tr><td><code>table</code></td><td>10×8 网格选择，实时显示「N 列 × M 行」</td></tr>
             <tr><td><code>link</code></td><td>文字 / 地址 / 新窗口打开；已链接时提供「移除链接」</td></tr>
             <tr><td><code>code</code></td><td>「插入代码块 / 代码块语言」面板，20 种语言含一句话说明，支持搜索与回车</td></tr>
@@ -598,15 +602,15 @@ KEditor.normalizeLang('MySQL')  // =&gt; 'sql'</code></pre>
   <div class="container">
     <div class="quote-band reveal">
       <div class="quote-band__item">
-        <div class="quote-band__num">324</div>
+        <div class="quote-band__num">350</div>
         <div class="quote-band__label">冒烟用例（压缩 + 未压缩各跑一遍）</div>
       </div>
       <div class="quote-band__item">
-        <div class="quote-band__num">129</div>
+        <div class="quote-band__num">134</div>
         <div class="quote-band__label">隔离安装测试（npm pack 后真装真跑）</div>
       </div>
       <div class="quote-band__item">
-        <div class="quote-band__num">24</div>
+        <div class="quote-band__num">25</div>
         <div class="quote-band__label">关键状态截图回归</div>
       </div>
       <div class="quote-band__item">
@@ -681,7 +685,7 @@ KEditor.normalizeLang('MySQL')  // =&gt; 'sql'</code></pre>
 
     <div class="site-footer__bottom">
       <span>MIT License © 2026 KEditor</span>
-      <span>版本 v1.0.10 · 样式随 JS 注入，无需引入 CSS</span>
+      <span>版本 v1.1.1 · 样式随 JS 注入，无需引入 CSS</span>
     </div>
   </div>
 </footer>
