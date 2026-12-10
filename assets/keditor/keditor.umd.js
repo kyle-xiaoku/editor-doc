@@ -148,10 +148,12 @@
   display: flex; align-items: center; gap: 4px; flex: none;
   margin-left: auto; padding-left: 10px; box-shadow: inset 1px 0 0 var(--ke-line);
 }
-/* 窄容器：尾栏与「更多」只留图标，把宽度让回主区（title 提示仍在） */
-.ke-tb-tight .ke-tb-tail .ke-btn-text, .ke-tb-tight .ke-tb-more-text { display: none; }
+/* 窄容器：尾栏内置按钮与「更多」只留图标，把宽度让回主区（title 提示仍在）。
+   自定义按钮不参与：它们大多没有图标，切掉文字就成了空白方块 */
+.ke-tb-tight .ke-tb-tail .ke-btn:not(.ke-btn-custom) .ke-btn-text,
+.ke-tb-tight .ke-tb-more-text { display: none; }
 .ke-tb-tight .ke-tb-tail { padding-left: 8px; gap: 2px; }
-.ke-tb-tight .ke-tb-tail .ke-btn { min-width: 32px; padding: 0 6px; }
+.ke-tb-tight .ke-tb-tail .ke-btn:not(.ke-btn-custom) { min-width: 32px; padding: 0 6px; }
 .ke-tb-tight .ke-tb-more { min-width: 32px; padding: 0 8px; }
 .ke-btn {
   position: relative; flex: none;
